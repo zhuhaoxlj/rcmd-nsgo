@@ -689,7 +689,7 @@ func suggestRows(apps []helper.App, settings model.Settings, query string) []pic
 				used[r.letter] = true // reserve, so suggestions do not collide
 			}
 		}
-		if hasWindows && a.Windows == 0 && !a.Active && !r.assigned {
+		if hasWindows && a.WindowsKnown && a.Windows == 0 && !a.Active && !r.assigned {
 			continue
 		}
 		if q != "" && !strings.Contains(strings.ToLower(a.Name), q) && !strings.Contains(strings.ToLower(a.BundleID), q) {

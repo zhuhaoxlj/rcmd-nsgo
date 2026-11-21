@@ -26,6 +26,7 @@ type Entry struct {
 	Windows int
 	Icon    []byte
 	Running bool
+	pid     int
 }
 
 func entriesEqual(a, b []Entry) bool {
@@ -33,11 +34,18 @@ func entriesEqual(a, b []Entry) bool {
 		return false
 	}
 	for i := range a {
-		if a[i].Letter != b[i].Letter || a[i].Bundle != b[i].Bundle || a[i].Active != b[i].Active || a[i].Windows != b[i].Windows {
+		if a[i].Letter != b[i].Letter || a[i].Bundle != b[i].Bundle || a[i].Active != b[i].Active ||
+			a[i].Windows != b[i].Windows || a[i].Running != b[i].Running || a[i].pid != b[i].pid ||
+			(a[i].Icon == nil) != (b[i].Icon == nil) {
 			return false
 		}
 	}
 	return true
+}
+
+type windowCountKey struct {
+	bundle string
+	pid    int
 }
 
 // State is the app's shared state. Signals are created in the app scope
@@ -71,7 +79,15 @@ type State struct {
 	settingsWindow *desktop.Window
 
 	holding bool
+	holdID  uint64
 	paused  bool
+
+	switcherApps     []helper.App
+	windowCounts     map[windowCountKey]int
+	refreshingApps   bool
+	countingWindows  bool
+	refreshingPicker bool
+	pendingSelection func()
 }
 
 // New builds the app's state and starts the helper.
@@ -207,6 +223,7 @@ func (s *State) startHelper() {
 	// Ask once at launch; the system only shows a prompt the first time.
 	go func() { _ = bridge.RequestPermissions() }()
 	s.refreshPermissions()
+	s.refreshApps()
 	// The settings window was built before the helper answered, so its
 	// app picker starts empty: fill it as soon as the helper is up.
 	s.refreshPickableApps()
@@ -236,9 +253,9 @@ func (s *State) onEvent(ev helper.Event) {
 	switch ev.Event {
 	case "hold":
 		if ev.On {
-			s.beginHold()
+			s.beginHold(ev.HoldID)
 		} else {
-			s.endHold()
+			s.endHold(ev)
 		}
 	case "letter":
 		s.onLetter(ev.Letter, ev.Option, ev.Shift)
@@ -250,23 +267,26 @@ func (s *State) onEvent(ev helper.Event) {
 	}
 }
 
-func (s *State) beginHold() {
+func (s *State) beginHold(holdID uint64) {
 	if s.paused || s.holding || s.panel == nil {
 		return
 	}
 	s.holding = true
+	s.holdID = holdID
+	s.pendingSelection = nil
 	s.selected.Set("")
 	s.status.Set("")
-	// Blind switching shows nothing: the letter alone picks the app, and
-	// the listing then asks for neither icons nor window counts, which is
-	// most of what a listing costs.
+	s.entries.Set(s.buildEntries(s.switcherApps))
+	// Show cached rows immediately and fill in new window counts separately.
 	if !s.settings.HidePanel {
 		s.panel.Show()
+		s.refreshWindowCounts()
 	}
 	s.refreshApps()
 }
 
-func (s *State) endHold() {
+func (s *State) endHold(release helper.Event) {
+	handledAt := time.Now()
 	// Hide first and unconditionally: a panel that is up must come down even
 	// when this side and the helper disagree about whether a hold is on
 	// (the helper can miss a release, a paused session can skip the start),
@@ -278,30 +298,47 @@ func (s *State) endHold() {
 		return
 	}
 	s.holding = false
+	s.holdID = 0
 	letter := s.selected.Get()
 	s.selected.Set("")
 	if letter == "" {
 		return
 	}
-	var chosen Entry
-	for _, e := range s.entries.Get() {
-		if e.Letter == letter {
-			chosen = e
-			break
+	chosen := s.entryForLetter(letter)
+	if chosen.Bundle == "" && s.refreshingApps {
+		// A newly opened app may first appear in the outstanding metadata reply.
+		s.pendingSelection = func() {
+			s.activateSelection(s.entryForLetter(letter), release, handledAt)
 		}
+		return
 	}
+	s.activateSelection(chosen, release, handledAt)
+}
+
+func (s *State) activateSelection(chosen Entry, release helper.Event, handledAt time.Time) {
 	if chosen.Bundle == "" {
 		return
 	}
 	go func() {
-		if err := s.bridge.Activate(chosen.Bundle); err != nil {
+		if err := s.bridge.ActivateSwitch(chosen.Bundle, release, handledAt); err != nil {
 			s.cx.Post(func() { s.status.Set(s.trf("status.couldNotOpen", chosen.Name, err)) })
 		}
 	}()
 }
 
+func (s *State) entryForLetter(letter string) Entry {
+	for _, entry := range s.entries.GetUntracked() {
+		if entry.Letter == letter {
+			return entry
+		}
+	}
+	return Entry{}
+}
+
 func (s *State) cancel() {
 	s.holding = false
+	s.holdID = 0
+	s.pendingSelection = nil
 	s.selected.Set("")
 	if s.panel != nil {
 		s.panel.Hide()
@@ -327,6 +364,7 @@ func (s *State) onLetter(letter string, option bool, shift string) {
 				s.settings.Assign(letter, app.BundleID, app.Name)
 				s.save()
 				s.status.Set(fmt.Sprintf("%s → %s", strings.ToUpper(letter), app.Name))
+				s.entries.Set(s.buildEntries(s.switcherApps))
 				s.selected.Set(letter)
 				s.refreshApps()
 			})
@@ -364,24 +402,62 @@ func (s *State) cycle(letter string) {
 }
 
 func (s *State) refreshApps() {
-	if s.bridge == nil {
+	if s.bridge == nil || s.refreshingApps {
 		return
 	}
+	s.refreshingApps = true
 	light := s.settings.HidePanel
+	holdID := s.holdID
 	go func() {
-		var apps []helper.App
-		var err error
-		if light {
-			apps, err = s.bridge.AppsLight()
-		} else {
-			apps, err = s.bridge.Apps()
-		}
+		apps, err := s.bridge.SwitcherApps(light, holdID)
 		s.cx.Post(func() {
+			s.refreshingApps = false
+			pending := s.pendingSelection
+			s.pendingSelection = nil
 			if err != nil {
 				s.status.Set(s.trf("status.couldNotList", err))
 				return
 			}
-			s.entries.Set(s.buildEntries(apps))
+			s.switcherApps = apps
+			// Keep an already selected letter bound to the row the user saw.
+			if s.entryForLetter(s.selected.GetUntracked()).Bundle == "" {
+				s.entries.Set(s.buildEntries(apps))
+			}
+			if pending != nil {
+				pending()
+			}
+		})
+	}()
+}
+
+func (s *State) refreshWindowCounts() {
+	if s.bridge == nil || s.countingWindows {
+		return
+	}
+	s.countingWindows = true
+	holdID := s.holdID
+	go func() {
+		apps, err := s.bridge.WindowCounts(holdID)
+		s.cx.Post(func() {
+			s.countingWindows = false
+			if err != nil {
+				return
+			}
+			counts := make(map[windowCountKey]int, len(apps))
+			for _, app := range apps {
+				key := windowCountKey{app.BundleID, app.PID}
+				if app.WindowsKnown {
+					counts[key] = app.Windows
+				} else if previous, ok := s.windowCounts[key]; ok {
+					counts[key] = previous
+				}
+			}
+			s.windowCounts = counts
+			entries := append([]Entry(nil), s.entries.GetUntracked()...)
+			for i := range entries {
+				entries[i].Windows = counts[windowCountKey{entries[i].Bundle, entries[i].pid}]
+			}
+			s.entries.Set(entries)
 		})
 	}()
 }
@@ -426,7 +502,8 @@ func (s *State) buildEntries(apps []helper.App) []Entry {
 		}
 		e.Name = a.Name
 		e.Active = a.Active
-		e.Windows = a.Windows
+		e.pid = a.PID
+		e.Windows = s.windowCounts[windowCountKey{a.BundleID, a.PID}]
 		e.Running = true
 		if a.Icon != "" {
 			if data, err := base64.StdEncoding.DecodeString(a.Icon); err == nil {
@@ -531,12 +608,14 @@ func (s *State) SortedAssignments() [][2]string {
 // window offers for assignment: every regular app that is not ignored,
 // the active one first, then by name.
 func (s *State) refreshPickableApps() {
-	if s.bridge == nil {
+	if s.bridge == nil || s.refreshingPicker {
 		return
 	}
+	s.refreshingPicker = true
 	go func() {
 		apps, err := s.bridge.Apps()
 		s.cx.Post(func() {
+			s.refreshingPicker = false
 			if err != nil {
 				return
 			}

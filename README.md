@@ -47,6 +47,21 @@ macOS
 
 启用应用时用 LaunchServices（`NSWorkspace.openApplication`）而不是 `NSRunningApplication.activate(options:)`：后者在近几版 macOS 上返回 `true` 却不会真的把 app 提到前面。打开已在运行的 app 只会激活它，不会多开一个实例。
 
+### 排查切换延迟
+
+卡顿后可以从 macOS 统一日志读取最近的切换记录：
+
+```sh
+/usr/bin/log show --last 15m --style compact \
+  --predicate 'subsystem == "dev.mark.rcmdnsgo" AND category == "switch-latency"'
+```
+
+同一个 helper 进程内，`hold` 关联松手、面板刷新和激活，`req` 关联单次 helper 请求。带 `Us` 后缀的值以微秒为单位。
+
+- `release` 记录 helper 何时收到修饰键事件，或由 watchdog 补报松手。`eventAgeUs` 为 `-1` 时没有可用的系统事件时间。
+- `activate_queued` 和 `activate_begin` 标记请求进入 helper 和开始处理的时刻。`goQueueUs` 是 Go 界面队列等待时间，`helperQueueUs` 是 helper 主队列等待时间。`apps_begin`、`apps_done` 记录应用列表刷新，`counts_begin`、`counts_done` 和 `apps_slow_ax` 记录后台窗口统计。
+- `ax_windows`、`ax_filter`、`ax_raise` 分别记录目标窗口查询、筛选和抬起耗时。目标窗口操作共用 75 毫秒等待预算，超时后仍会提交应用激活。`open_submit` 到 `open_complete` 是系统打开请求的处理时间，`frontmost` 是 helper 观察到目标进入前台的时间。前台通知衡量应用激活，窗口最终绘制的时间仍需结合 WindowServer 日志分析。
+
 ## 构建
 
 要求：

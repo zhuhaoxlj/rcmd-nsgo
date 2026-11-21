@@ -12,6 +12,18 @@
 import AppKit
 import ApplicationServices
 import Foundation
+import os
+
+// Unified logging keeps diagnostics separate from the JSON protocol on stdout.
+let switchLog = Logger(subsystem: "dev.mark.rcmdnsgo", category: "switch-latency")
+
+func unixMicroseconds() -> Int64 {
+    Int64(Date().timeIntervalSince1970 * 1_000_000)
+}
+
+func elapsedMicroseconds(since start: DispatchTime) -> UInt64 {
+    (DispatchTime.now().uptimeNanoseconds - start.uptimeNanoseconds) / 1_000
+}
 
 // MARK: - Output
 
@@ -58,6 +70,7 @@ func requestPermissions() {
 // MARK: - Keyboard
 
 var holding = false
+var holdID: UInt64 = 0
 var rightShift = false
 var leftShift = false
 var eventTap: CFMachPort?
@@ -71,13 +84,18 @@ let deviceRightCommand: UInt64 = 0x0000_0010
 let deviceLeftShift: UInt64 = 0x0000_0002
 let deviceRightShift: UInt64 = 0x0000_0004
 
-func setHolding(_ down: Bool) {
+func setHolding(_ down: Bool, source: String, eventTimestamp: UInt64? = nil) {
     if down && !holding {
         holding = true
-        sendEvent("hold", ["on": true])
+        holdID += 1
+        sendEvent("hold", ["on": true, "holdID": holdID])
     } else if !down && holding {
+        let releasedAt = unixMicroseconds()
+        let uptime = DispatchTime.now().uptimeNanoseconds
+        let eventAge = eventTimestamp.flatMap { $0 > 0 && $0 <= uptime ? Int64((uptime - $0) / 1_000) : nil } ?? -1
         holding = false
-        sendEvent("hold", ["on": false])
+        sendEvent("hold", ["on": false, "holdID": holdID, "releasedAtUs": releasedAt])
+        switchLog.notice("release hold=\(holdID) source=\(source, privacy: .public) eventAgeUs=\(eventAge)")
     }
 }
 
@@ -126,10 +144,11 @@ func letter(for event: CGEvent) -> String? {
 func eventTapCallback(proxy: CGEventTapProxy, type: CGEventType, event: CGEvent, refcon: UnsafeMutableRawPointer?) -> Unmanaged<CGEvent>? {
     switch type {
     case .tapDisabledByTimeout, .tapDisabledByUserInput:
+        switchLog.notice("event_tap_disabled type=\(type.rawValue)")
         if let tap = eventTap { CGEvent.tapEnable(tap: tap, enable: true) }
         // The key may have gone up while the tap was off, and that release
         // is not coming back: catch up from the hardware now.
-        setHolding(commandStillDown())
+        setHolding(commandStillDown(), source: "tapRecovery")
         return Unmanaged.passUnretained(event)
 
     case .flagsChanged:
@@ -140,7 +159,7 @@ func eventTapCallback(proxy: CGEventTapProxy, type: CGEventType, event: CGEvent,
             // release that ends a hold.
             let starting = !holding
             if code == 54 || !starting {
-                setHolding(rightCommandDown(event, starting: starting))
+                setHolding(rightCommandDown(event, starting: starting), source: "flagsChanged", eventTimestamp: event.timestamp)
             }
         case 60: // right Shift
             rightShift = shiftDown(event, deviceBit: deviceRightShift, key: rightShiftKey)
@@ -222,7 +241,7 @@ func startTapThread(completion: @escaping (Bool) -> Void) {
             CFAbsoluteTimeGetCurrent() + 0.2, 0.2, 0, 0
         ) { _ in
             if holding && !CGEventSource.flagsState(.hidSystemState).contains(.maskCommand) {
-                setHolding(false)
+                setHolding(false, source: "watchdog")
             }
         }
         if let watchdog {
@@ -248,12 +267,26 @@ func keepTryingTap() {
 
 // MARK: - Applications and windows
 
-func windows(of pid: pid_t) -> [AXUIElement] {
+// Refreshes the timeout before each AX call so the whole lookup shares a budget.
+func canQueryAX(_ element: AXUIElement, before deadline: DispatchTime?) -> Bool {
+    guard let deadline else { return true }
+    let now = DispatchTime.now().uptimeNanoseconds
+    guard now < deadline.uptimeNanoseconds else { return false }
+    let remaining = Float(deadline.uptimeNanoseconds - now) / 1_000_000_000
+    return AXUIElementSetMessagingTimeout(element, remaining) == .success
+}
+
+func windows(of pid: pid_t, requestID: UInt64?, deadline: DispatchTime?) -> [AXUIElement]? {
     let app = AXUIElementCreateApplication(pid)
     var value: CFTypeRef?
-    guard AXUIElementCopyAttributeValue(app, kAXWindowsAttribute as CFString, &value) == .success,
-          let windows = value as? [AXUIElement] else { return [] }
-    return windows
+    let start = DispatchTime.now()
+    guard canQueryAX(app, before: deadline) else { return nil }
+    let status = AXUIElementCopyAttributeValue(app, kAXWindowsAttribute as CFString, &value)
+    let windows = value as? [AXUIElement] ?? []
+    if let requestID {
+        switchLog.notice("ax_windows req=\(requestID) pid=\(pid) count=\(windows.count) axStatus=\(status.rawValue) durationUs=\(elapsedMicroseconds(since: start))")
+    }
+    return status == .success ? windows : nil
 }
 
 func windowTitle(_ window: AXUIElement) -> String {
@@ -270,23 +303,45 @@ func runningApp(bundle: String) -> NSRunningApplication? {
 // helper dialogs many apps keep around (a 36x22 AXSystemDialog and the
 // like): those are not windows the user would want to switch to, and
 // counting them made an app report two windows when it had one.
-func realWindows(of pid: pid_t) -> [AXUIElement] {
-    windows(of: pid).filter { window in
-        let subrole = attribute(window, kAXSubroleAttribute) as? String ?? ""
-        if subrole == "AXDialog" || subrole == "AXSystemDialog" { return false }
-        let size = windowSize(window)
-        return size.width >= 200 && size.height >= 120
+func realWindows(of pid: pid_t, requestID: UInt64? = nil, deadline: DispatchTime? = nil, firstOnly: Bool = false) -> [AXUIElement]? {
+    guard let windows = windows(of: pid, requestID: requestID, deadline: deadline) else { return nil }
+    let start = DispatchTime.now()
+    var filtered: [AXUIElement] = []
+    var complete = true
+    for window in windows {
+        let (subroleValue, subroleStatus) = attribute(window, kAXSubroleAttribute, deadline: deadline)
+        if deadline != nil && subroleStatus == .cannotComplete {
+            complete = false
+            break
+        }
+        let subrole = subroleValue as? String ?? ""
+        if subrole == "AXDialog" || subrole == "AXSystemDialog" { continue }
+        let (sizeValue, sizeStatus) = attribute(window, kAXSizeAttribute, deadline: deadline)
+        if deadline != nil && sizeStatus == .cannotComplete {
+            complete = false
+            break
+        }
+        let size = windowSize(sizeValue)
+        if size.width >= 200 && size.height >= 120 {
+            filtered.append(window)
+            if firstOnly { break }
+        }
     }
+    if let requestID {
+        switchLog.notice("ax_filter req=\(requestID) count=\(filtered.count) complete=\(complete) durationUs=\(elapsedMicroseconds(since: start))")
+    }
+    return complete ? filtered : nil
 }
 
-func attribute(_ element: AXUIElement, _ name: String) -> Any? {
+func attribute(_ element: AXUIElement, _ name: String, deadline: DispatchTime?) -> (CFTypeRef?, AXError) {
+    guard canQueryAX(element, before: deadline) else { return (nil, .cannotComplete) }
     var value: CFTypeRef?
-    guard AXUIElementCopyAttributeValue(element, name as CFString, &value) == .success else { return nil }
-    return value
+    let status = AXUIElementCopyAttributeValue(element, name as CFString, &value)
+    return (status == .success ? value : nil, status)
 }
 
-func windowSize(_ window: AXUIElement) -> CGSize {
-    guard let value = attribute(window, kAXSizeAttribute as String), CFGetTypeID(value as CFTypeRef) == AXValueGetTypeID() else {
+func windowSize(_ value: CFTypeRef?) -> CGSize {
+    guard let value, CFGetTypeID(value) == AXValueGetTypeID() else {
         return .zero
     }
     var size = CGSize.zero
@@ -312,34 +367,63 @@ func iconBase64(_ image: NSImage) -> String? {
 // app's icon does not change while it runs.
 var iconCache: [String: String] = [:]
 
-// listApps reports the regular running apps. A caller that will not show
-// icons or window counts can ask for neither, which skips the PNG
-// encoding and an AX query per app: that is most of the time this call
-// takes, and a switcher that shows no panel needs neither.
-func listApps(icons: Bool, counts: Bool) -> [[String: Any]] {
-    var result: [[String: Any]] = []
+struct RunningAppSnapshot: Sendable {
+    let bundle: String
+    let pid: pid_t
+    let name: String
+    let active: Bool
+    let icon: String?
+
+    func response(windows: Int? = nil) -> [String: Any] {
+        var entry: [String: Any] = ["bundleID": bundle, "pid": pid, "name": name, "active": active]
+        entry["icon"] = icon
+        entry["windows"] = windows
+        if windows != nil { entry["windowsKnown"] = true }
+        return entry
+    }
+}
+
+// AppKit metadata and the icon cache are accessed on the main queue.
+func listApps(icons: Bool) -> [RunningAppSnapshot] {
+    var result: [RunningAppSnapshot] = []
     for app in NSWorkspace.shared.runningApplications {
         guard app.activationPolicy == .regular, let bundle = app.bundleIdentifier else { continue }
-        var entry: [String: Any] = [
-            "bundleID": bundle,
-            "name": app.localizedName ?? bundle,
-            "pid": Int(app.processIdentifier),
-            "active": app.isActive,
-        ]
-        if counts {
-            entry["windows"] = realWindows(of: app.processIdentifier).count
-        }
+        var encodedIcon: String?
         if icons {
             if let cached = iconCache[bundle] {
-                entry["icon"] = cached
+                encodedIcon = cached
             } else if let icon = app.icon, let encoded = iconBase64(icon) {
                 iconCache[bundle] = encoded
-                entry["icon"] = encoded
+                encodedIcon = encoded
             }
         }
-        result.append(entry)
+        result.append(RunningAppSnapshot(bundle: bundle, pid: app.processIdentifier,
+            name: app.localizedName ?? bundle, active: app.isActive, icon: encodedIcon))
     }
     return result
+}
+
+let windowCountQueue = DispatchQueue(label: "dev.mark.rcmdnsgo.window-counts", qos: .utility)
+
+func replyWithWindowCounts(_ apps: [RunningAppSnapshot], requestID: UInt64, holdID: UInt64) {
+    let enqueuedAt = DispatchTime.now()
+    windowCountQueue.async {
+        let start = DispatchTime.now()
+        switchLog.notice("counts_begin req=\(requestID) hold=\(holdID) countQueueUs=\(elapsedMicroseconds(since: enqueuedAt))")
+        let result = apps.map { app in
+            let startedApp = DispatchTime.now()
+            let deadline = startedApp + .milliseconds(200)
+            let count = realWindows(of: app.pid, deadline: deadline)?.count
+            let elapsed = elapsedMicroseconds(since: startedApp)
+            if elapsed >= 50_000 {
+                switchLog.notice("apps_slow_ax req=\(requestID) bundle=\(app.bundle, privacy: .public) pid=\(app.pid) durationUs=\(elapsed)")
+            }
+            // A partially scanned result must not replace a complete count.
+            return app.response(windows: count)
+        }
+        switchLog.notice("counts_done req=\(requestID) hold=\(holdID) count=\(result.count) durationUs=\(elapsedMicroseconds(since: start))")
+        if requestID != 0 { emit(["id": requestID, "ok": true, "result": result]) }
+    }
 }
 
 // activate brings bundle to the front.
@@ -348,32 +432,91 @@ func listApps(icons: Bool, counts: Bool) -> [[String: Any]] {
 // macOS: it returns true while the front app stays where it was. Going
 // through LaunchServices does raise the app, and opening an app that
 // already runs activates it rather than starting a second instance.
-func activate(bundle: String) {
-    if let app = runningApp(bundle: bundle), let url = app.bundleURL {
-        raiseStandardWindow(of: app)
-        openApp(at: url)
-        return
+struct ActivationTrace {
+    let requestID: UInt64
+    let holdID: UInt64
+    let bundle: String
+    let releasedAt: Int64
+    let startedAt: DispatchTime
+
+    func logFrontmost(_ outcome: String) {
+        let releaseToFront = releasedAt == 0 ? -1 : unixMicroseconds() - releasedAt
+        switchLog.notice("frontmost req=\(requestID) hold=\(holdID) bundle=\(bundle, privacy: .public) outcome=\(outcome, privacy: .public) sinceHandlerUs=\(elapsedMicroseconds(since: startedAt)) releaseToObservedUs=\(releaseToFront)")
     }
-    guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundle) else { return }
-    openApp(at: url)
 }
 
-func openApp(at url: URL) {
+// AppKit can deliver the open callback before the process becomes frontmost.
+// Keep one observation for the latest activation so rapid switches stay bounded.
+var pendingFrontmost: ActivationTrace?
+
+func observeFrontmost(_ trace: ActivationTrace, wasFrontmost: Bool) {
+    pendingFrontmost?.logFrontmost("superseded")
+    pendingFrontmost = nil
+    if NSWorkspace.shared.frontmostApplication?.bundleIdentifier == trace.bundle {
+        trace.logFrontmost(wasFrontmost ? "alreadyFrontmost" : "frontmostBeforeOpen")
+        return
+    }
+    pendingFrontmost = trace
+    DispatchQueue.main.asyncAfter(deadline: .now() + 10) {
+        guard pendingFrontmost?.requestID == trace.requestID else { return }
+        pendingFrontmost = nil
+        trace.logFrontmost("timeout")
+    }
+}
+
+func activate(_ trace: ActivationTrace) {
+    let bundle = trace.bundle
+    let wasFrontmost = NSWorkspace.shared.frontmostApplication?.bundleIdentifier == bundle
+    if let app = runningApp(bundle: bundle), let url = app.bundleURL {
+        switchLog.notice("activation_target req=\(trace.requestID) pid=\(app.processIdentifier) running=true")
+        raiseStandardWindow(of: app, requestID: trace.requestID)
+        openWithTrace(at: url, trace: trace, wasFrontmost: wasFrontmost)
+        return
+    }
+    guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundle) else {
+        switchLog.error("activation_target_missing req=\(trace.requestID) bundle=\(bundle, privacy: .public)")
+        return
+    }
+    switchLog.notice("activation_target req=\(trace.requestID) running=false")
+    openWithTrace(at: url, trace: trace, wasFrontmost: wasFrontmost)
+}
+
+func openWithTrace(at url: URL, trace: ActivationTrace, wasFrontmost: Bool) {
+    observeFrontmost(trace, wasFrontmost: wasFrontmost)
+    let submittedAt = DispatchTime.now()
+    switchLog.notice("open_submit req=\(trace.requestID) sinceHandlerUs=\(elapsedMicroseconds(since: trace.startedAt))")
+    openApp(at: url) { app, error in
+        let elapsed = elapsedMicroseconds(since: submittedAt)
+        if let failure = error as NSError? {
+            switchLog.error("open_complete req=\(trace.requestID) durationUs=\(elapsed) errorDomain=\(failure.domain, privacy: .public) errorCode=\(failure.code)")
+        } else {
+            switchLog.notice("open_complete req=\(trace.requestID) durationUs=\(elapsed) pid=\(app?.processIdentifier ?? 0)")
+        }
+    }
+}
+
+func openApp(at url: URL, completion: (@Sendable (NSRunningApplication?, Error?) -> Void)? = nil) {
     let configuration = NSWorkspace.OpenConfiguration()
     configuration.activates = true
     configuration.createsNewApplicationInstance = false
-    NSWorkspace.shared.openApplication(at: url, configuration: configuration, completionHandler: nil)
+    NSWorkspace.shared.openApplication(at: url, configuration: configuration, completionHandler: completion)
 }
 
-func raiseStandardWindow(of app: NSRunningApplication) {
-    guard let window = realWindows(of: app.processIdentifier).first else { return }
-    AXUIElementPerformAction(window, kAXRaiseAction as CFString)
+func raiseStandardWindow(of app: NSRunningApplication, requestID: UInt64) {
+    let deadline = DispatchTime.now() + .milliseconds(75)
+    guard let window = realWindows(of: app.processIdentifier, requestID: requestID, deadline: deadline, firstOnly: true)?.first,
+          canQueryAX(window, before: deadline) else {
+        switchLog.notice("ax_raise_skipped req=\(requestID) budgetExhausted=\(DispatchTime.now() >= deadline)")
+        return
+    }
+    let start = DispatchTime.now()
+    let status = AXUIElementPerformAction(window, kAXRaiseAction as CFString)
+    switchLog.notice("ax_raise req=\(requestID) axStatus=\(status.rawValue) durationUs=\(elapsedMicroseconds(since: start))")
 }
 
 func focusWindow(bundle: String, index: Int) {
     guard let app = runningApp(bundle: bundle) else { return }
-    let list = realWindows(of: app.processIdentifier)
-    guard !list.isEmpty else { return }
+    guard let list = realWindows(of: app.processIdentifier), !list.isEmpty else { return }
     let window = list[min(max(index, 0), list.count - 1)]
     AXUIElementPerformAction(window, kAXRaiseAction as CFString)
     openApp(at: app.bundleURL ?? URL(fileURLWithPath: "/"))
@@ -385,7 +528,7 @@ func setMinimized(_ window: AXUIElement, _ value: Bool) {
 
 func minimize(bundle: String, all: Bool) {
     guard let app = runningApp(bundle: bundle) else { return }
-    let list = realWindows(of: app.processIdentifier)
+    guard let list = realWindows(of: app.processIdentifier) else { return }
     for (i, window) in list.enumerated() {
         if !all && i == 0 { continue }
         setMinimized(window, true)
@@ -415,11 +558,13 @@ func frontmost() -> [String: Any] {
 
 // MARK: - Requests
 
-func handle(_ request: [String: Any]) {
+func handle(_ request: [String: Any], receivedAt: DispatchTime) {
     let id = request["id"]
+    let requestID = id as? UInt64 ?? 0
     let action = request["action"] as? String ?? ""
     let payload = request["payload"] as? [String: Any] ?? [:]
     let bundle = payload["bundle"] as? String ?? ""
+    let holdID = payload["holdID"] as? UInt64 ?? 0
 
     var result: Any = NSNull()
     var ok = true
@@ -429,9 +574,24 @@ func handle(_ request: [String: Any]) {
     case "apps":
         let icons = payload["icons"] as? Bool ?? true
         let counts = payload["counts"] as? Bool ?? true
-        result = listApps(icons: icons, counts: counts)
+        let start = DispatchTime.now()
+        switchLog.notice("apps_begin req=\(requestID) hold=\(holdID) icons=\(icons) counts=\(counts) helperQueueUs=\(elapsedMicroseconds(since: receivedAt))")
+        let apps = listApps(icons: icons)
+        switchLog.notice("apps_done req=\(requestID) hold=\(holdID) count=\(apps.count) durationUs=\(elapsedMicroseconds(since: start))")
+        if counts {
+            replyWithWindowCounts(apps, requestID: requestID, holdID: holdID)
+            return
+        }
+        result = apps.map { $0.response() }
     case "activate":
-        activate(bundle: bundle)
+        let trace = ActivationTrace(requestID: requestID, holdID: holdID, bundle: bundle,
+            releasedAt: payload["releasedAtUs"] as? Int64 ?? 0, startedAt: .now())
+        let elapsed = trace.releasedAt == 0 ? -1 : unixMicroseconds() - trace.releasedAt
+        let releaseToGo = payload["releaseToGoUs"] as? Int64 ?? -1
+        let goQueue = payload["goQueueUs"] as? Int64 ?? -1
+        let goBeforeRequest = payload["goBeforeRequestUs"] as? Int64 ?? -1
+        switchLog.notice("activate_begin req=\(requestID) hold=\(holdID) bundle=\(bundle, privacy: .public) releaseToHandlerUs=\(elapsed) releaseToGoUs=\(releaseToGo) goQueueUs=\(goQueue) goBeforeRequestUs=\(goBeforeRequest) helperQueueUs=\(elapsedMicroseconds(since: receivedAt))")
+        activate(trace)
     case "focusWindow":
         focusWindow(bundle: bundle, index: payload["index"] as? Int ?? 0)
     case "minimizeOthers":
@@ -463,10 +623,16 @@ func handle(_ request: [String: Any]) {
 func readRequests() {
     DispatchQueue.global(qos: .userInitiated).async {
         while let line = readLine(strippingNewline: true) {
+            let receivedAt = DispatchTime.now()
             guard !line.isEmpty,
                   let data = line.data(using: .utf8),
                   let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { continue }
-            DispatchQueue.main.async { handle(object) }
+            if object["action"] as? String == "activate", let requestID = object["id"] as? UInt64 {
+                let payload = object["payload"] as? [String: Any]
+                let holdID = payload?["holdID"] as? UInt64 ?? 0
+                switchLog.notice("activate_queued req=\(requestID) hold=\(holdID)")
+            }
+            DispatchQueue.main.async { handle(object, receivedAt: receivedAt) }
         }
         exit(0)
     }
@@ -474,6 +640,16 @@ func readRequests() {
 
 signal(SIGTERM) { _ in exit(0) }
 signal(SIGINT) { _ in exit(0) }
+
+let activationObserver = NSWorkspace.shared.notificationCenter.addObserver(
+    forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main
+) { notification in
+    guard let trace = pendingFrontmost,
+          let app = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
+          app.bundleIdentifier == trace.bundle else { return }
+    pendingFrontmost = nil
+    trace.logFrontmost("activated")
+}
 
 readRequests()
 keepTryingTap()

@@ -8,7 +8,7 @@ import (
 )
 
 func app(name, bundle string, windows int) helper.App {
-	return helper.App{BundleID: bundle, Name: name, Windows: windows}
+	return helper.App{BundleID: bundle, Name: name, Windows: windows, WindowsKnown: true}
 }
 
 func TestSuggestRowsKeepsAssignedLetters(t *testing.T) {
@@ -68,6 +68,31 @@ func TestSuggestRowsFallsBackWithoutWindows(t *testing.T) {
 	}, s, "")
 	if len(rows) != 2 {
 		t.Fatalf("rows: %+v", rows)
+	}
+}
+
+func TestSuggestRowsKeepsAppWithUnknownWindowCount(t *testing.T) {
+	s := model.Default()
+	rows := suggestRows([]helper.App{
+		{BundleID: "com.example.slow", Name: "Slow"},
+		app("Shown", "com.example.shown", 3),
+	}, s, "")
+	if len(rows) != 2 {
+		t.Fatalf("rows: %+v", rows)
+	}
+}
+
+func TestBuildEntriesUsesWindowCountsForCurrentPID(t *testing.T) {
+	const bundle = "com.example.app"
+	s := &State{
+		settings:     model.Default(),
+		windowCounts: map[windowCountKey]int{{bundle, 42}: 3},
+	}
+	for pid, want := range map[int]int{42: 3, 43: 0} {
+		entries := s.buildEntries([]helper.App{{BundleID: bundle, Name: "App", PID: pid}})
+		if len(entries) != 1 || entries[0].Windows != want {
+			t.Fatalf("PID %d: got %+v, want %d windows", pid, entries, want)
+		}
 	}
 }
 

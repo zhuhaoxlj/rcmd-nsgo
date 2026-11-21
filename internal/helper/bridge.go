@@ -18,15 +18,17 @@ import (
 	"path/filepath"
 	"sync"
 	"sync/atomic"
+	"time"
 )
 
 // App is one running application the helper reports.
 type App struct {
-	BundleID string `json:"bundleID"`
-	Name     string `json:"name"`
-	PID      int    `json:"pid"`
-	Active   bool   `json:"active"`
-	Windows  int    `json:"windows"`
+	BundleID     string `json:"bundleID"`
+	Name         string `json:"name"`
+	PID          int    `json:"pid"`
+	Active       bool   `json:"active"`
+	Windows      int    `json:"windows"`
+	WindowsKnown bool   `json:"windowsKnown"`
 	// Icon is a base64 encoded PNG of the application's icon.
 	Icon string `json:"icon,omitempty"`
 }
@@ -39,13 +41,16 @@ type Permission struct {
 
 // Event is something the helper heard on the keyboard.
 type Event struct {
-	Event  string `json:"event"`
-	On     bool   `json:"on,omitempty"`
-	Letter string `json:"letter,omitempty"`
-	Option bool   `json:"option,omitempty"`
-	Shift  string `json:"shift,omitempty"`
-	Access bool   `json:"accessibility,omitempty"`
-	Input  bool   `json:"inputMonitoring,omitempty"`
+	Event        string    `json:"event"`
+	On           bool      `json:"on,omitempty"`
+	Letter       string    `json:"letter,omitempty"`
+	Option       bool      `json:"option,omitempty"`
+	Shift        string    `json:"shift,omitempty"`
+	Access       bool      `json:"accessibility,omitempty"`
+	Input        bool      `json:"inputMonitoring,omitempty"`
+	HoldID       uint64    `json:"holdID,omitempty"`
+	ReleasedAtUS int64     `json:"releasedAtUs,omitempty"`
+	ReceivedAt   time.Time `json:"-"`
 }
 
 type response struct {
@@ -145,6 +150,9 @@ func (b *Bridge) read(r io.Reader) {
 		if probe.Event != "" {
 			var ev Event
 			if json.Unmarshal(line, &ev) == nil {
+				if ev.ReleasedAtUS != 0 {
+					ev.ReceivedAt = time.Now()
+				}
 				// A hold starting or ending is state, not a sample: dropping
 				// one leaves the panel up (or the switcher dead) with no way
 				// back, so those wait for room. Letters may be dropped
@@ -223,22 +231,43 @@ func (b *Bridge) Call(action string, payload any, out any) error {
 
 // Apps lists the applications the switcher may show, with their icons
 // and window counts.
-func (b *Bridge) Apps() ([]App, error) { return b.apps(true, true) }
+func (b *Bridge) Apps() ([]App, error) { return b.apps(true, true, 0) }
 
-// AppsLight lists the applications without icons or window counts. That
-// skips a PNG encoding and an AX query per app, which is most of the
-// call's cost, for a switcher that shows nothing.
-func (b *Bridge) AppsLight() ([]App, error) { return b.apps(false, false) }
+// SwitcherApps associates a refresh with its keyboard hold. Blind switching
+// skips icons and window counts.
+func (b *Bridge) SwitcherApps(light bool, holdID uint64) ([]App, error) {
+	return b.apps(!light, false, holdID)
+}
 
-func (b *Bridge) apps(icons, counts bool) ([]App, error) {
+// WindowCounts asks the helper's background worker for a fresh count snapshot.
+func (b *Bridge) WindowCounts(holdID uint64) ([]App, error) {
+	return b.apps(false, true, holdID)
+}
+
+func (b *Bridge) apps(icons, counts bool, holdID uint64) ([]App, error) {
 	var apps []App
-	err := b.Call("apps", map[string]any{"icons": icons, "counts": counts}, &apps)
+	err := b.Call("apps", map[string]any{"icons": icons, "counts": counts, "holdID": holdID}, &apps)
 	return apps, err
 }
 
 // Activate brings bundle to the front, starting it when it is not running.
 func (b *Bridge) Activate(bundle string) error {
 	return b.Call("activate", map[string]any{"bundle": bundle}, nil)
+}
+
+// ActivateSwitch carries the keyboard and Go timings to the helper's unified log.
+func (b *Bridge) ActivateSwitch(bundle string, release Event, handledAt time.Time) error {
+	if release.ReleasedAtUS == 0 {
+		return b.Activate(bundle)
+	}
+	return b.Call("activate", map[string]any{
+		"bundle":            bundle,
+		"holdID":            release.HoldID,
+		"releasedAtUs":      release.ReleasedAtUS,
+		"releaseToGoUs":     release.ReceivedAt.UnixMicro() - release.ReleasedAtUS,
+		"goQueueUs":         handledAt.Sub(release.ReceivedAt).Microseconds(),
+		"goBeforeRequestUs": time.Since(handledAt).Microseconds(),
+	}, nil)
 }
 
 // FocusWindow raises window index of bundle's process.
