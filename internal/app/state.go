@@ -258,7 +258,10 @@ func (s *State) onEvent(ev helper.Event) {
 			s.endHold(ev)
 		}
 	case "letter":
-		s.onLetter(ev.Letter, ev.Option, ev.Shift)
+		outcome := s.onLetter(ev)
+		if s.bridge != nil {
+			go s.bridge.ReportShortcut(ev.HoldID, "letter", outcome)
+		}
 	case "esc":
 		s.cancel()
 	case "status":
@@ -269,6 +272,9 @@ func (s *State) onEvent(ev helper.Event) {
 
 func (s *State) beginHold(holdID uint64) {
 	if s.paused || s.holding || s.panel == nil {
+		if s.bridge != nil {
+			go s.bridge.ReportShortcut(holdID, "hold", "ignored")
+		}
 		return
 	}
 	s.holding = true
@@ -295,6 +301,9 @@ func (s *State) endHold(release helper.Event) {
 		s.panel.Hide()
 	}
 	if !s.holding {
+		if s.bridge != nil {
+			go s.bridge.ReportShortcut(release.HoldID, "release", "inactiveHold")
+		}
 		return
 	}
 	s.holding = false
@@ -302,10 +311,12 @@ func (s *State) endHold(release helper.Event) {
 	letter := s.selected.Get()
 	s.selected.Set("")
 	if letter == "" {
+		go s.bridge.ReportShortcut(release.HoldID, "release", "noSelection")
 		return
 	}
 	chosen := s.entryForLetter(letter)
 	if chosen.Bundle == "" && s.refreshingApps {
+		go s.bridge.ReportShortcut(release.HoldID, "release", "waitingForApps")
 		// A newly opened app may first appear in the outstanding metadata reply.
 		s.pendingSelection = func() {
 			s.activateSelection(s.entryForLetter(letter), release, handledAt)
@@ -317,6 +328,7 @@ func (s *State) endHold(release helper.Event) {
 
 func (s *State) activateSelection(chosen Entry, release helper.Event, handledAt time.Time) {
 	if chosen.Bundle == "" {
+		go s.bridge.ReportShortcut(release.HoldID, "release", "noTarget")
 		return
 	}
 	go func() {
@@ -345,15 +357,18 @@ func (s *State) cancel() {
 	}
 }
 
-func (s *State) onLetter(letter string, option bool, shift string) {
+func (s *State) onLetter(ev helper.Event) string {
 	if !s.holding || s.bridge == nil {
-		return
+		return "inactiveHold"
 	}
-	letter = model.NormalizeLetter(letter)
+	if ev.HoldID != 0 && ev.HoldID != s.holdID {
+		return "staleHold"
+	}
+	letter := model.NormalizeLetter(ev.Letter)
 	if letter == "" {
-		return
+		return "invalidLetter"
 	}
-	if option && s.settings.AssignWithOption {
+	if ev.Option && s.settings.AssignWithOption {
 		go func() {
 			app, err := s.bridge.Frontmost()
 			s.cx.Post(func() {
@@ -369,14 +384,18 @@ func (s *State) onLetter(letter string, option bool, shift string) {
 				s.refreshApps()
 			})
 		}()
-		return
+		return "assign"
 	}
-	if shift == "right" && s.settings.CycleWindows {
+	if ev.Shift == "right" && s.settings.CycleWindows {
 		// Force cycle among apps that share the letter: pick the next one.
 		s.cycle(letter)
-		return
+		return "cycle"
 	}
 	s.selected.Set(letter)
+	if s.entryForLetter(letter).Bundle == "" {
+		return "selectedWithoutTarget"
+	}
+	return "selected"
 }
 
 func (s *State) cycle(letter string) {

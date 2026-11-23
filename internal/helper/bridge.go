@@ -153,11 +153,9 @@ func (b *Bridge) read(r io.Reader) {
 				if ev.ReleasedAtUS != 0 {
 					ev.ReceivedAt = time.Now()
 				}
-				// A hold starting or ending is state, not a sample: dropping
-				// one leaves the panel up (or the switcher dead) with no way
-				// back, so those wait for room. Letters may be dropped
-				// safely — a stale keystroke is worse than a missing one.
-				if ev.Event == "hold" || ev.Event == "esc" {
+				// Preserve the order of selection and release events, even
+				// when the UI is busy. Status updates can be dropped.
+				if ev.Event == "hold" || ev.Event == "esc" || ev.Event == "letter" {
 					select {
 					case b.events <- ev:
 					case <-b.done:
@@ -253,6 +251,13 @@ func (b *Bridge) apps(icons, counts bool, holdID uint64) ([]App, error) {
 // Activate brings bundle to the front, starting it when it is not running.
 func (b *Bridge) Activate(bundle string) error {
 	return b.Call("activate", map[string]any{"bundle": bundle}, nil)
+}
+
+// ReportShortcut sends only a decision and hold ID to the unified log.
+func (b *Bridge) ReportShortcut(holdID uint64, stage, outcome string) {
+	_ = b.Call("shortcutDiagnostic", map[string]any{
+		"holdID": holdID, "stage": stage, "outcome": outcome,
+	}, nil)
 }
 
 // ActivateSwitch carries the keyboard and Go timings to the helper's unified log.

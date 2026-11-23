@@ -11,6 +11,7 @@
 
 import AppKit
 import ApplicationServices
+import Carbon
 import Foundation
 import os
 
@@ -88,6 +89,7 @@ func setHolding(_ down: Bool, source: String, eventTimestamp: UInt64? = nil) {
     if down && !holding {
         holding = true
         holdID += 1
+        switchLog.notice("hold_begin hold=\(holdID) source=\(source, privacy: .public)")
         sendEvent("hold", ["on": true, "holdID": holdID])
     } else if !down && holding {
         let releasedAt = unixMicroseconds()
@@ -130,15 +132,40 @@ func commandStillDown() -> Bool {
     return CGEventSource.flagsState(.hidSystemState).contains(.maskCommand)
 }
 
-func letter(for event: CGEvent) -> String? {
-    guard let nsEvent = NSEvent(cgEvent: event),
-          let chars = nsEvent.charactersIgnoringModifiers,
-          let first = chars.first else { return nil }
-    let lower = String(first).lowercased()
-    guard let scalar = lower.unicodeScalars.first,
-          (scalar.value >= 97 && scalar.value <= 122) ||
-          (scalar.value >= 48 && scalar.value <= 57) else { return nil }
-    return lower
+func shortcutLetter(_ characters: String?) -> String? {
+    guard let scalar = characters?.unicodeScalars.first else { return nil }
+    switch scalar.value {
+    case 48...57, 97...122: return String(scalar)
+    case 65...90: return String(scalar).lowercased()
+    default: return nil
+    }
+}
+
+func asciiLayoutLetter(keyCode: UInt16, keyboardType: UInt32) -> String? {
+    guard let source = TISCopyCurrentASCIICapableKeyboardLayoutInputSource()?.takeRetainedValue(),
+          let layoutProperty = TISGetInputSourceProperty(source, kTISPropertyUnicodeKeyLayoutData) else { return nil }
+    defer { withExtendedLifetime(source) {} }
+    let data = Unmanaged<CFData>.fromOpaque(layoutProperty).takeUnretainedValue()
+    guard let bytes = CFDataGetBytePtr(data) else { return nil }
+    let layout = UnsafeRawPointer(bytes).assumingMemoryBound(to: UCKeyboardLayout.self)
+    var deadKeyState: UInt32 = 0
+    var length = 0
+    var characters = [UniChar](repeating: 0, count: 8)
+    let result = UCKeyTranslate(layout, keyCode, UInt16(kUCKeyActionDown), 0, keyboardType,
+        OptionBits(kUCKeyTranslateNoDeadKeysMask), &deadKeyState, characters.count, &length, &characters)
+    guard result == noErr else { return nil }
+    return shortcutLetter(String(decoding: characters.prefix(length), as: UTF16.self))
+}
+
+func resolveShortcut(_ event: CGEvent) -> (letter: String?, outcome: String) {
+    let characters = NSEvent(cgEvent: event)?.charactersIgnoringModifiers
+    if let letter = shortcutLetter(characters) { return (letter, "eventCharacters") }
+    let keyCode = UInt16(clamping: event.getIntegerValueField(.keyboardEventKeycode))
+    let keyboardType = UInt32(clamping: event.getIntegerValueField(.keyboardEventKeyboardType))
+    if let letter = asciiLayoutLetter(keyCode: keyCode, keyboardType: keyboardType) {
+        return (letter, "asciiLayoutFallback")
+    }
+    return (nil, characters?.isEmpty == false ? "unsupportedCharacters" : "missingCharacters")
 }
 
 func eventTapCallback(proxy: CGEventTapProxy, type: CGEventType, event: CGEvent, refcon: UnsafeMutableRawPointer?) -> Unmanaged<CGEvent>? {
@@ -180,11 +207,14 @@ func eventTapCallback(proxy: CGEventTapProxy, type: CGEventType, event: CGEvent,
         if event.getIntegerValueField(.keyboardEventAutorepeat) != 0 {
             return nil
         }
-        guard let ch = letter(for: event) else { return Unmanaged.passUnretained(event) }
+        let shortcut = resolveShortcut(event)
+        switchLog.notice("shortcut_key hold=\(holdID) outcome=\(shortcut.outcome, privacy: .public)")
+        guard let ch = shortcut.letter else { return Unmanaged.passUnretained(event) }
         var shift = ""
         if rightShift { shift = "right" } else if leftShift { shift = "left" }
         sendEvent("letter", [
             "letter": ch,
+            "holdID": holdID,
             "option": event.flags.contains(.maskAlternate),
             "shift": shift,
         ])
@@ -604,6 +634,10 @@ func handle(_ request: [String: Any], receivedAt: DispatchTime) {
         hideOthers()
     case "frontmost":
         result = frontmost()
+    case "shortcutDiagnostic":
+        let stage = payload["stage"] as? String ?? "unknown"
+        let outcome = payload["outcome"] as? String ?? "unknown"
+        switchLog.notice("shortcut_go hold=\(holdID) stage=\(stage, privacy: .public) outcome=\(outcome, privacy: .public)")
     case "permissions":
         result = ["accessibility": accessibilityTrusted(), "inputMonitoring": inputMonitoringTrusted()]
     case "requestPermissions":
