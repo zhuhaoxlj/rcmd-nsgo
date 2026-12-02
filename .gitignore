@@ -10,3 +10,8 @@
 # The local code-signing identity that keeps macOS grants alive across
 # builds; see scripts/make-signing-identity.sh.
 /.signing/
+
+# Local design exploration: icon and logo concepts, direction demos.
+/app-icon-redesign/
+/design-demos/
+/logo-redesign/
