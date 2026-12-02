@@ -534,6 +534,8 @@ func (s *State) SwitcherView(cx *core.Scope) core.Node {
 	})
 }
 
+const switcherCardHeight = 86
+
 func (s *State) switcherBody(cx *core.Scope) core.Node {
 	c := ui.ColorsOf(cx)
 	return core.View{Style: core.Style{FlexGrow: 1, Padding: core.All(18), Gap: 12, Background: c.Background()}, Children: []core.Node{
@@ -552,7 +554,7 @@ func (s *State) switcherBody(cx *core.Scope) core.Node {
 			NumColumns:    4,
 			Gap:           8,
 			ColumnGap:     8,
-			EstimatedSize: 86,
+			EstimatedSize: switcherCardHeight,
 			Style:         core.Style{FlexGrow: 1},
 			Empty:         ui.Text(s.tr("switcher.empty"), 12, ui.Regular, c.Muted),
 			Row: func(cx *core.Scope, row core.ListRow) core.Node {
@@ -582,12 +584,16 @@ func (s *State) entryCard(cx *core.Scope, e Entry) core.Node {
 	c := ui.ColorsOf(cx)
 	selected := func() bool { return s.selected.Get() == e.Letter }
 	style := func() core.Style {
-		if selected() {
-			return core.Style{Direction: core.Column, Gap: 6, Padding: core.All(10), CornerRadius: 10,
-				Background: c.AccentFill(), BorderWidth: 1, BorderColor: c.Accent()}
+		card := core.Style{
+			Direction: core.Column, Height: core.Pt(switcherCardHeight),
+			Gap: 4, Padding: core.All(10), CornerRadius: 10,
+			Background: c.Surface(), BorderWidth: 1, BorderColor: c.Border(),
 		}
-		return core.Style{Direction: core.Column, Gap: 6, Padding: core.All(10), CornerRadius: 10,
-			Background: c.Surface(), BorderWidth: 1, BorderColor: c.Border()}
+		if selected() {
+			card.Background = c.AccentFill()
+			card.BorderColor = c.Accent()
+		}
+		return card
 	}
 	fg := func() core.Color {
 		if selected() {
@@ -607,14 +613,14 @@ func (s *State) entryCard(cx *core.Scope, e Entry) core.Node {
 		head = append(head, core.Image{Source: core.ImageSource{Data: e.Icon}, Style: core.Style{Width: core.Pt(30), Height: core.Pt(30)}})
 	}
 
-	kids := []core.Node{
-		core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8}, Children: head},
-		ui.Textf(func() string { return e.Name }, 13, ui.Medium, fg),
-	}
+	name := ui.Text(e.Name, 13, ui.Medium, fg)
+	name.MaxLines = 1
+	name.EllipsizeMode = core.EllipsizeTail
+	var status []core.Node
 	if !e.Running {
-		kids = append(kids, ui.Text(s.tr("switcher.notRunning"), 10, ui.Regular, muted))
+		status = append(status, ui.Text(s.tr("switcher.notRunning"), 10, ui.Regular, muted))
 	} else if e.Windows > 1 {
-		kids = append(kids, ui.Textf(func() string { return s.trf("switcher.windows", e.Windows) }, 10, ui.Regular, muted))
+		status = append(status, ui.Text(s.trf("switcher.windows", e.Windows), 10, ui.Regular, muted))
 	}
 
 	return core.View{
@@ -622,7 +628,11 @@ func (s *State) entryCard(cx *core.Scope, e Entry) core.Node {
 		OnPress: func(core.PressEvent) {
 			s.activate(e)
 		},
-		Children: kids,
+		Children: []core.Node{
+			core.View{Style: core.Style{Direction: core.Row, Height: core.Pt(30), AlignItems: core.AlignCenter, Gap: 8}, Children: head},
+			name,
+			core.View{Style: core.Style{Height: core.Pt(14)}, Children: status},
+		},
 	}
 }
 

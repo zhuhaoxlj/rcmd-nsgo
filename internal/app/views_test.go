@@ -3,9 +3,38 @@ package app
 import (
 	"testing"
 
+	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/nsgotest"
+
 	"github.com/mark/rcmd-nsgo/internal/helper"
 	"github.com/mark/rcmd-nsgo/internal/model"
 )
+
+func TestSwitcherCardsKeepEqualHeights(t *testing.T) {
+	entries := []Entry{
+		{Letter: "a", Bundle: "single", Name: "Clash Verge", Running: true, Windows: 1},
+		{Letter: "f", Bundle: "multiple", Name: "访达", Running: true, Windows: 2},
+		{Letter: "v", Bundle: "stopped", Name: "Cursor"},
+		{Letter: "w", Bundle: "long", Name: "A very long application name that exceeds the card width", Running: true},
+	}
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		s := New(cx)
+		s.entries.Set(entries)
+		s.selected.Set("f")
+		return s.SwitcherView(cx)
+	}, nsgotest.Size(760, 500))
+
+	var first core.Bounds
+	for i, entry := range entries {
+		card := app.Find("text:" + entry.Name).Parent
+		if i == 0 {
+			first = card.Frame
+		}
+		if card.Frame.Size.Height != switcherCardHeight || card.Frame.Size != first.Size || card.Frame.Origin.Y != first.Origin.Y {
+			t.Errorf("card %q has frame %+v, first card %+v", entry.Name, card.Frame, first)
+		}
+	}
+}
 
 func app(name, bundle string, windows int) helper.App {
 	return helper.App{BundleID: bundle, Name: name, Windows: windows, WindowsKnown: true}
