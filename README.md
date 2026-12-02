@@ -73,6 +73,7 @@ macOS
 
 ```sh
 make helper   # 编译 Swift helper
+make icon     # 由 packaging/icon/Icon.png 生成 AppIcon.icns
 make build    # 构建 .app，放入 helper、重新签名、打包 dmg
 ```
 

@@ -2,6 +2,10 @@ name: rcmd-nsgo
 id: dev.mark.rcmdnsgo
 version: 0.1.0
 
+icon:
+  apple: packaging/icon/AppIcon.icns
+  png: packaging/icon/Icon.png
+
 # A menu bar app: no Dock icon and no main window at launch. The settings
 # window and the switcher panel are opened by the app itself.
 apple:

@@ -7,12 +7,20 @@ DMG := dist/releases/$(SLUG).dmg
 KEYCHAIN := $(CURDIR)/.signing/rcmd-nsgo.keychain-db
 SIGN_IDENTITY ?= rcmd-nsgo Dev
 
-.PHONY: helper build dmg run clean signing-identity sign
+.PHONY: helper icon build dmg run clean signing-identity sign
 
 # The native half: a small Swift executable the Go app talks to.
 helper:
 	mkdir -p build
 	swiftc -O -framework AppKit -framework ApplicationServices helper/main.swift -o build/rcmd-helper
+
+# The .icns is generated from the full-bleed master PNG: macOS applies its own
+# rounded mask, so art with transparent margins shows as a ring around the icon.
+ICON_SRC ?= packaging/icon/Icon.png
+ICON_OUT ?= packaging/icon/AppIcon.icns
+icon: $(ICON_OUT)
+$(ICON_OUT): $(ICON_SRC) scripts/make-app-icon.sh
+	./scripts/make-app-icon.sh "$(ICON_SRC)" "$(ICON_OUT)"
 
 # A fixed certificate makes the app's code identity stable across
 # rebuilds, so macOS keeps its Accessibility and Input Monitoring grants
@@ -49,7 +57,7 @@ sign: $(if $(filter 1,$(CREATE_IDENTITY)),$(if $(wildcard $(KEYCHAIN)),,signing-
 # bytes (no helper, no signature). It is left on for the install scripts it
 # writes — they carry the version — and the image is then replaced by the
 # one `make dmg` builds out of the finished bundle.
-build: helper
+build: helper icon
 	$(GO) tool nsgo build -target macos_arm64 -version $(VERSION)
 	mkdir -p "$(APP)/Contents/MacOS"
 	cp build/rcmd-helper "$(APP)/Contents/MacOS/rcmd-helper"
