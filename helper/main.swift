@@ -75,6 +75,7 @@ var holdID: UInt64 = 0
 var rightShift = false
 var leftShift = false
 var eventTap: CFMachPort?
+var capturedKeys: Set<Int64> = []
 
 // The trigger key and the device-dependent bits that tell the two keys of
 // a kind apart (NX_DEVICERCMDKEYMASK and the Shift pair).
@@ -128,8 +129,7 @@ func shiftDown(_ event: CGEvent, deviceBit: UInt64, key: CGKeyCode) -> Bool {
 // the tap was just re-enabled after missing everything that happened while
 // it was off.
 func commandStillDown() -> Bool {
-    if CGEventSource.keyState(.hidSystemState, key: rightCommandKey) { return true }
-    return CGEventSource.flagsState(.hidSystemState).contains(.maskCommand)
+    CGEventSource.keyState(.hidSystemState, key: rightCommandKey)
 }
 
 func shortcutLetter(_ characters: String?) -> String? {
@@ -198,18 +198,29 @@ func eventTapCallback(proxy: CGEventTapProxy, type: CGEventType, event: CGEvent,
         return Unmanaged.passUnretained(event)
 
     case .keyDown:
-        guard holding else { return Unmanaged.passUnretained(event) }
         let code = event.getIntegerValueField(.keyboardEventKeycode)
+        let repeatKey = event.getIntegerValueField(.keyboardEventAutorepeat) != 0
+        if repeatKey && capturedKeys.contains(code) { return nil }
+        if !repeatKey { capturedKeys.remove(code) }
+
+        // A letter can reach the tap without its preceding modifier event.
+        // Recover from right-side evidence carried by the chord itself.
+        let rightCommand = event.flags.contains(.maskCommand) &&
+            (event.flags.rawValue & deviceRightCommand != 0 || (!holding && commandStillDown()))
+        guard holding || rightCommand else { return Unmanaged.passUnretained(event) }
         if code == 53 { // Escape
+            guard holding else { return Unmanaged.passUnretained(event) }
+            capturedKeys.insert(code)
             sendEvent("esc")
             return nil
         }
-        if event.getIntegerValueField(.keyboardEventAutorepeat) != 0 {
-            return nil
-        }
         let shortcut = resolveShortcut(event)
+        if !holding && shortcut.letter != nil {
+            setHolding(true, source: "keyDownRecovery")
+        }
         switchLog.notice("shortcut_key hold=\(holdID) outcome=\(shortcut.outcome, privacy: .public)")
         guard let ch = shortcut.letter else { return Unmanaged.passUnretained(event) }
+        capturedKeys.insert(code)
         var shift = ""
         if rightShift { shift = "right" } else if leftShift { shift = "left" }
         sendEvent("letter", [
@@ -221,7 +232,8 @@ func eventTapCallback(proxy: CGEventTapProxy, type: CGEventType, event: CGEvent,
         return nil
 
     case .keyUp:
-        if holding { return nil }
+        let code = event.getIntegerValueField(.keyboardEventKeycode)
+        if capturedKeys.remove(code) != nil { return nil }
         return Unmanaged.passUnretained(event)
 
     default:
