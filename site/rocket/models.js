@@ -2,6 +2,84 @@ import * as THREE from './vendor/three.module.min.js';
 
 const ink = 0x192333;
 
+const headExponent = 0.70;
+const headPower = 2 / headExponent;
+const bearHead = { x: 0.537, y: 0.505, z: 0.426, centerY: 0.105, centerZ: -0.041 };
+
+function bearFaceDepth(x, y) {
+  const across = Math.abs(x / bearHead.x) ** headPower;
+  const up = Math.abs((y - bearHead.centerY) / bearHead.y) ** headPower;
+  return bearHead.centerZ + bearHead.z * Math.max(0, 1 - across - up) ** (1 / headPower);
+}
+
+function roundedHeadGeometry() {
+  const geometry = new THREE.SphereGeometry(1, 72, 56);
+  const points = geometry.getAttribute('position');
+  const normals = geometry.getAttribute('normal');
+  const colors = new Float32Array(points.count * 3);
+  const fur = new THREE.Color(0xffe4ae);
+  const cheeks = new THREE.Color(0xfff2d2);
+  const color = new THREE.Color();
+  const normal = new THREE.Vector3();
+
+  for (let i = 0; i < points.count; i++) {
+    const x = points.getX(i), y = points.getY(i), z = points.getZ(i);
+    const px = Math.sign(x) * Math.abs(x) ** headExponent;
+    const py = Math.sign(y) * Math.abs(y) ** headExponent;
+    const pz = Math.sign(z) * Math.abs(z) ** headExponent;
+    points.setXYZ(i, px, py, pz);
+    normal.set(
+      Math.sign(x) * Math.abs(x) ** (2 - headExponent),
+      Math.sign(y) * Math.abs(y) ** (2 - headExponent),
+      Math.sign(z) * Math.abs(z) ** (2 - headExponent),
+    ).normalize();
+    normals.setXYZ(i, normal.x, normal.y, normal.z);
+    // Color the cheeks on the curved surface so the lighter area follows the skull.
+    const patch = (Math.abs(px) / 0.79) ** 4 + (Math.abs(py + 0.11) / 0.79) ** 4;
+    const coverage = (1 - THREE.MathUtils.smoothstep(patch, 0.84, 1.14)) * THREE.MathUtils.smoothstep(pz, 0.35, 0.64);
+    color.copy(fur).lerp(cheeks, coverage).toArray(colors, i * 3);
+  }
+  geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  return geometry;
+}
+
+function cuppedEarGeometry() {
+  const outline = new THREE.Path();
+  outline.moveTo(0, -0.128);
+  outline.bezierCurveTo(0.085, -0.128, 0.15, -0.081, 0.164, -0.008);
+  outline.bezierCurveTo(0.178, 0.063, 0.153, 0.132, 0.12, 0.133);
+  const profile = outline.getPoints(16);
+
+  const recess = new THREE.Path();
+  recess.moveTo(0.12, 0.133);
+  recess.bezierCurveTo(0.095, 0.133, 0.102, 0.076, 0.065, 0.045);
+  recess.bezierCurveTo(0.048, 0.031, 0.022, 0.026, 0, 0.026);
+  const startOfRecess = profile.length - 1;
+  profile.push(...recess.getPoints(16).slice(1));
+
+  const geometry = new THREE.LatheGeometry(profile, 64);
+  const positions = geometry.getAttribute('position');
+  const colors = new Float32Array(positions.count * 3);
+  const fur = new THREE.Color(0xffe9b8);
+  const innerWall = new THREE.Color(0x637fb5);
+  const innerBase = new THREE.Color(0x97b1dc);
+  const color = new THREE.Color();
+
+  for (let i = 0; i < positions.count; i++) {
+    const profileIndex = i % profile.length;
+    const { x: radius } = profile[profileIndex];
+    color.copy(fur);
+    if (profileIndex > startOfRecess) {
+      const inner = 1 - THREE.MathUtils.smoothstep(radius, 0.083, 0.109);
+      const floor = 1 - THREE.MathUtils.smoothstep(radius, 0.025, 0.079);
+      color.lerp(innerWall, inner).lerp(innerBase, inner * floor);
+    }
+    color.toArray(colors, i * 3);
+  }
+  geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  return geometry;
+}
+
 export function makeModels(scene) {
   const gradient = new THREE.DataTexture(
     new Uint8Array([91, 91, 91, 255, 148, 148, 148, 255, 219, 219, 219, 255, 255, 255, 255, 255]),
@@ -19,12 +97,12 @@ export function makeModels(scene) {
   const metal = toon(0xa6b6c7);
   const charcoal = toon(0x424d60);
 
-  function place(parent, geometry, surface, position, scale = [1, 1, 1], edge = 0) {
+  function place(parent, geometry, surface, position, scale = [1, 1, 1], edge = 0, edgeMaterial = outline) {
     const mesh = new THREE.Mesh(geometry, surface);
     mesh.position.set(...position);
     mesh.scale.set(...scale);
     if (edge) {
-      const shell = new THREE.Mesh(geometry, outline);
+      const shell = new THREE.Mesh(geometry, edgeMaterial);
       if (!geometry.boundingBox) geometry.computeBoundingBox();
       const bounds = geometry.boundingBox;
       const size = bounds.getSize(new THREE.Vector3());
@@ -80,53 +158,27 @@ export function makeModels(scene) {
   pilot.rotation.z = -0.54;
   flight.add(pilot);
   const blue = flat(0x23489c);
+  const bearOutline = new THREE.MeshBasicMaterial({ color: 0x21428d, side: THREE.BackSide });
   const scarf = toon(0x315abb);
   const cream = toon(0xffe9b8);
-  const face = flat(0xfff2d6);
-  const earInset = flat(0x9fb7e5);
+  const coloredFur = new THREE.MeshToonMaterial({ gradientMap: gradient, vertexColors: true });
+  const earGeometry = cuppedEarGeometry();
 
-  place(pilot, sphere, cream, [-0.03, -0.41, -0.12], [0.38, 0.25, 0.24]);
-  place(pilot, sphere, scarf, [0, -0.365, -0.025], [0.54, 0.18, 0.24]);
-
-  // The ears and rounded-square cheeks form one continuous silhouette.
-  const head = new THREE.Shape();
-  head.moveTo(-0.24, 0.46);
-  head.bezierCurveTo(-0.34, 0.67, -0.59, 0.69, -0.68, 0.49);
-  head.bezierCurveTo(-0.76, 0.32, -0.69, 0.17, -0.55, 0.11);
-  head.bezierCurveTo(-0.57, -0.01, -0.57, -0.19, -0.55, -0.32);
-  head.bezierCurveTo(-0.53, -0.46, -0.46, -0.54, -0.28, -0.54);
-  head.lineTo(0.28, -0.54);
-  head.bezierCurveTo(0.46, -0.54, 0.53, -0.46, 0.55, -0.32);
-  head.bezierCurveTo(0.57, -0.19, 0.57, -0.01, 0.55, 0.11);
-  head.bezierCurveTo(0.69, 0.17, 0.76, 0.32, 0.68, 0.49);
-  head.bezierCurveTo(0.59, 0.69, 0.34, 0.67, 0.24, 0.46);
-  head.bezierCurveTo(0.11, 0.48, -0.11, 0.48, -0.24, 0.46);
-
-  const headGeometry = new THREE.ExtrudeGeometry(head, {
-    depth: 0.19, bevelSize: 0.024, bevelThickness: 0.045, bevelSegments: 4, curveSegments: 20,
-  });
-  const creamGeometry = new THREE.ExtrudeGeometry(head, {
-    depth: 0.09, bevelSize: 0.028, bevelThickness: 0.034, bevelSegments: 4, curveSegments: 20,
-  });
-  place(pilot, headGeometry, blue, [0, 0.14, -0.10]);
-  place(pilot, creamGeometry, cream, [0, 0.14, 0.088], [0.925, 0.915, 1]);
-
-  const cheeks = new THREE.Shape();
-  cheeks.moveTo(-0.20, 0.40);
-  cheeks.lineTo(0.21, 0.40);
-  cheeks.bezierCurveTo(0.39, 0.40, 0.47, 0.28, 0.47, 0.12);
-  cheeks.lineTo(0.47, -0.22);
-  cheeks.bezierCurveTo(0.47, -0.35, 0.40, -0.42, 0.25, -0.42);
-  cheeks.lineTo(-0.22, -0.42);
-  cheeks.bezierCurveTo(-0.36, -0.42, -0.43, -0.34, -0.43, -0.21);
-  cheeks.lineTo(-0.43, 0.14);
-  cheeks.bezierCurveTo(-0.43, 0.31, -0.35, 0.40, -0.20, 0.40);
-  place(pilot, new THREE.ShapeGeometry(cheeks), face, [0.017, 0.14, 0.218], [0.96, 0.88, 1]);
+  place(pilot, sphere, cream, [-0.03, -0.41, -0.06], [0.40, 0.32, 0.31], 0.014, bearOutline);
+  place(pilot, sphere, scarf, [0, -0.365, 0.005], [0.52, 0.154, 0.30], 0.012, bearOutline);
+  place(pilot, roundedHeadGeometry(), coloredFur, [0, bearHead.centerY, bearHead.centerZ], [bearHead.x, bearHead.y, bearHead.z], 0.023, bearOutline);
 
   for (const side of [-1, 1]) {
-    place(pilot, sphere, blue, [side * 0.455, 0.53, 0.213], [0.088, 0.069, 0.024]).rotation.z = side * 0.72;
-    place(pilot, sphere, earInset, [side * 0.46, 0.533, 0.237], [0.043, 0.031, 0.01]).rotation.z = side * 0.72;
-    place(pilot, sphere, blue, [0.057 + side * 0.203, 0.124, 0.219], [0.053, 0.091, 0.021]);
+    const ear = new THREE.Group();
+    ear.position.set(side * 0.455, 0.493, -0.085);
+    ear.rotation.set(-0.16, side * 0.21, side * -0.30);
+    pilot.add(ear);
+    place(ear, earGeometry, coloredFur, [0, 0, 0], [1, 1, 1.06], 0.018, bearOutline).rotation.x = Math.PI / 2;
+
+    const eyeX = 0.039 + side * 0.184;
+    const eyeY = 0.106;
+    const eye = place(pilot, sphere, blue, [eyeX, eyeY, bearFaceDepth(eyeX, eyeY) + 0.001], [0.048, 0.078, 0.019]);
+    eye.rotation.y = Math.atan2(bearFaceDepth(eyeX - 0.01, eyeY) - bearFaceDepth(eyeX + 0.01, eyeY), 0.02);
   }
 
   place(pilot, sphere, blue, [-0.455, -0.386, 0.30], [0.119, 0.11, 0.10]);
@@ -147,9 +199,9 @@ export function makeModels(scene) {
   place(wavingPaw, sphere, cream, [0, 0.007, 0.021], [0.101, 0.091, 0.094]);
 
   const smile = new THREE.QuadraticBezierCurve3(
-    new THREE.Vector3(0.015, 0.058, 0.235),
-    new THREE.Vector3(0.063, 0.01, 0.235),
-    new THREE.Vector3(0.113, 0.058, 0.235),
+    new THREE.Vector3(-0.018, -0.003, bearFaceDepth(-0.018, -0.003) + 0.011),
+    new THREE.Vector3(0.037, -0.052, bearFaceDepth(0.037, -0.052) + 0.011),
+    new THREE.Vector3(0.094, -0.003, bearFaceDepth(0.094, -0.003) + 0.011),
   );
   place(pilot, new THREE.TubeGeometry(smile, 20, 0.017, 12), blue, [0, 0, 0]);
   for (const tip of [smile.v0, smile.v2]) {
