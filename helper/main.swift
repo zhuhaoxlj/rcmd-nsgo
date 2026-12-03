@@ -203,7 +203,7 @@ func eventTapCallback(proxy: CGEventTapProxy, type: CGEventType, event: CGEvent,
         if repeatKey && capturedKeys.contains(code) { return nil }
         if !repeatKey { capturedKeys.remove(code) }
 
-        // A letter can reach the tap without its preceding modifier event.
+        // A key can reach the tap without its preceding modifier event.
         // Recover from right-side evidence carried by the chord itself.
         let rightCommand = event.flags.contains(.maskCommand) &&
             (event.flags.rawValue & deviceRightCommand != 0 || (!holding && commandStillDown()))
@@ -214,13 +214,19 @@ func eventTapCallback(proxy: CGEventTapProxy, type: CGEventType, event: CGEvent,
             sendEvent("esc")
             return nil
         }
-        let shortcut = resolveShortcut(event)
-        if !holding && shortcut.letter != nil {
+        // The trigger owns the keyboard for the whole hold. Start it from
+        // the chord when its modifier event was missed, so the rest of the
+        // hold is consumed too.
+        if !holding {
             setHolding(true, source: "keyDownRecovery")
         }
-        switchLog.notice("shortcut_key hold=\(holdID) outcome=\(shortcut.outcome, privacy: .public)")
-        guard let ch = shortcut.letter else { return Unmanaged.passUnretained(event) }
+        // Consume every key, not only the ones that name an app: a key the
+        // switcher does not use, such as Command+W or Command+R, must not
+        // reach the app underneath and close a tab or reload a page.
         capturedKeys.insert(code)
+        let shortcut = resolveShortcut(event)
+        switchLog.notice("shortcut_key hold=\(holdID) outcome=\(shortcut.outcome, privacy: .public)")
+        guard let ch = shortcut.letter else { return nil }
         var shift = ""
         if rightShift { shift = "right" } else if leftShift { shift = "left" }
         sendEvent("letter", [
