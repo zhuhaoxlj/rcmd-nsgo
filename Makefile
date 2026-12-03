@@ -37,16 +37,17 @@ signing-identity:
 	./scripts/make-signing-identity.sh
 
 sign: $(if $(filter 1,$(CREATE_IDENTITY)),$(if $(wildcard $(KEYCHAIN)),,signing-identity))
-	@if [ ! -f "$(KEYCHAIN)" ]; then \
+	@set -e; \
+	if [ ! -f "$(KEYCHAIN)" ]; then \
 		echo "warning: no signing identity; ad-hoc signing, grants reset on every build (run make signing-identity)" >&2; \
 		codesign --force --deep --sign - "$(APP)"; \
-		exit 0; \
+	else \
+		security unlock-keychain -p "$$(cat .signing/password)" "$(KEYCHAIN)"; \
+		codesign --force --sign "$(SIGN_IDENTITY)" --keychain "$(KEYCHAIN)" \
+			--identifier dev.mark.rcmdnsgo.helper "$(APP)/Contents/MacOS/rcmd-helper"; \
+		codesign --force --sign "$(SIGN_IDENTITY)" --keychain "$(KEYCHAIN)" \
+			--identifier dev.mark.rcmdnsgo "$(APP)"; \
 	fi
-	@security unlock-keychain -p "$$(cat .signing/password)" "$(KEYCHAIN)"
-	codesign --force --sign "$(SIGN_IDENTITY)" --keychain "$(KEYCHAIN)" \
-		--identifier dev.mark.rcmdnsgo.helper "$(APP)/Contents/MacOS/rcmd-helper"
-	codesign --force --sign "$(SIGN_IDENTITY)" --keychain "$(KEYCHAIN)" \
-		--identifier dev.mark.rcmdnsgo "$(APP)"
 	codesign --verify --strict "$(APP)"
 
 # Build the NSGo app, put the helper beside its executable, sign both, then
