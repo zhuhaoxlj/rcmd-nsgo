@@ -129,6 +129,41 @@
 
   /* ── Hero ────────────────────────────────────────────────────────── */
   .hero { padding: clamp(56px, 9vw, 104px) 0 0; }
+  .hero-layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+    align-items: center;
+    gap: clamp(16px, 3vw, 40px);
+  }
+  .hero-layout h1 { font-size: clamp(2rem, 4.15vw, 3.35rem); }
+  .hero-rocket {
+    position: relative;
+    aspect-ratio: 1;
+    width: 100%;
+    max-width: 480px;
+    margin: 0;
+    justify-self: center;
+    pointer-events: none;
+    mask-image: linear-gradient(to right, transparent, black 10%, black 94%, transparent);
+  }
+  .hero-rocket img, .hero-rocket video {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+  }
+  .hero-rocket video { visibility: hidden; }
+  .hero-rocket[data-playing] video { visibility: visible; }
+  .hero-rocket[data-playing] img { visibility: hidden; }
+  @media (max-width: 760px) {
+    .hero-layout { grid-template-columns: 1fr; gap: 12px; }
+    .hero-layout h1 { font-size: clamp(1.75rem, 8.2vw, 3rem); }
+    .hero-rocket { width: min(100%, 320px); }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .hero-rocket[data-playing] video { visibility: hidden; }
+    .hero-rocket[data-playing] img { visibility: visible; }
+  }
   .eyebrow {
     display: inline-flex; align-items: center; gap: 8px;
     padding: 5px 12px; border-radius: 999px;
@@ -441,19 +476,76 @@
 </nav>
 
 <header class="hero" id="top">
-  <div class="wrap">
-    <span class="eyebrow">macOS 菜单栏应用 · 用 NSGo 复刻</span>
-    <h1>按住 ⌘，按一个字母，<br>应用就过来了。</h1>
-    <p class="lede">
-      不必在几十个窗口里翻找。右 Command 按住不放，面板列出每个应用的字母，
-      按下去、松开，它就切到前面。每个字母都可以按你的习惯改。
-    </p>
-    <div class="hero-actions">
-      <a class="btn btn-primary" href="#how">看看怎么用</a>
-      <a class="btn btn-quiet" href="#install">自己构建一个</a>
+  <div class="wrap hero-layout">
+    <div>
+      <span class="eyebrow">macOS 菜单栏应用 · 用 NSGo 复刻</span>
+      <h1>按住 ⌘，按一个字母，<br>应用就过来了。</h1>
+      <p class="lede">
+        不必在几十个窗口里翻找。右 Command 按住不放，面板列出每个应用的字母，
+        按下去、松开，它就切到前面。每个字母都可以按你的习惯改。
+      </p>
+      <div class="hero-actions">
+        <a class="btn btn-primary" href="#how">看看怎么用</a>
+        <a class="btn btn-quiet" href="#install">自己构建一个</a>
+      </div>
     </div>
+    <figure class="hero-rocket" aria-hidden="true">
+      <img src="rocket.webp" alt="" width="480" height="480">
+      <video muted playsinline preload="none" data-src="rocket.webm"></video>
+    </figure>
   </div>
 </header>
+
+<script>
+  (() => {
+    const rocket = document.querySelector('.hero-rocket');
+    const video = rocket.querySelector('video');
+    const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+    if (!video.canPlayType('video/webm; codecs="vp9"')) return;
+
+    let inView = false;
+    let canComposite = true;
+    const sync = () => {
+      if (reduced.matches || document.hidden || !inView) {
+        video.pause();
+        if (reduced.matches) rocket.removeAttribute('data-playing');
+        return;
+      }
+      if (video.ended || !canComposite) return;
+      if (!video.hasAttribute('src')) video.src = video.dataset.src;
+      video.play().catch(() => {});
+    };
+
+    video.addEventListener('playing', () => {
+      rocket.toggleAttribute('data-playing', canComposite && !reduced.matches);
+    });
+    video.addEventListener('playing', () => {
+      // Some WebM decoders support VP9 but discard the transparency channel.
+      const canvas = document.createElement('canvas');
+      canvas.width = canvas.height = 1;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return;
+      try {
+        ctx.drawImage(video, 0, 0);
+        canComposite = ctx.getImageData(0, 0, 1, 1).data[3] === 0;
+      } catch {
+        // A local file can prevent canvas pixel reads.
+        return;
+      }
+      if (!canComposite) {
+        video.pause();
+        rocket.removeAttribute('data-playing');
+      }
+    }, { once: true });
+    video.addEventListener('error', () => rocket.removeAttribute('data-playing'));
+    new IntersectionObserver(([entry]) => {
+      inView = entry.isIntersecting;
+      sync();
+    }, { threshold: 0.25 }).observe(rocket);
+    reduced.addEventListener('change', sync);
+    document.addEventListener('visibilitychange', sync);
+  })();
+</script>
 
 <div class="stage">
   <div class="wrap stage-in">

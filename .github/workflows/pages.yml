@@ -1,8 +1,8 @@
 name: Pages
 
 # Publishes site/ as the product page at
-# https://zhuhaoxlj.github.io/rcmd-nsgo/ — the page is one self-contained
-# file, so there is nothing to build: checkout, upload, deploy.
+# https://zhuhaoxlj.github.io/rcmd-nsgo/ — the page and its assets are static,
+# so there is nothing to build: checkout, upload, deploy.
 on:
   push:
     branches: [main]
