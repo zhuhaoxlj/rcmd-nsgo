@@ -43,13 +43,13 @@
 
 在线地址：<https://zhuhaoxlj.github.io/rcmd-nsgo/>
 
-宣传页和火箭动效资源都在 `site/`，可直接在浏览器打开：
+宣传页和 Three.js 火箭场景都在 `site/`。本地通过 HTTP 预览，浏览器才能加载 ES 模块：
 
 ```sh
-open site/index.html
+python3 -m http.server 8000 --directory site
 ```
 
-页面里的切换面板是真的可以按的：按住 ⌘ 再按字母，或直接点一个应用。
+打开 <http://localhost:8000/>。按住 ⌘ 再按字母，或直接点一个应用，可以试用切换面板。
 
 ## 架构
 

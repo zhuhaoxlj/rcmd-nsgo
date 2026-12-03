@@ -146,23 +146,19 @@
     pointer-events: none;
     mask-image: linear-gradient(to right, transparent, black 10%, black 94%, transparent);
   }
-  .hero-rocket img, .hero-rocket video {
+  .hero-rocket img, .hero-rocket canvas {
     position: absolute;
     inset: 0;
     width: 100%;
     height: 100%;
   }
-  .hero-rocket video { visibility: hidden; }
-  .hero-rocket[data-playing] video { visibility: visible; }
-  .hero-rocket[data-playing] img { visibility: hidden; }
+  .hero-rocket canvas { visibility: hidden; }
+  .hero-rocket[data-rendered] canvas { visibility: visible; }
+  .hero-rocket[data-rendered] img { visibility: hidden; }
   @media (max-width: 760px) {
     .hero-layout { grid-template-columns: 1fr; gap: 12px; }
     .hero-layout h1 { font-size: clamp(1.75rem, 8.2vw, 3rem); }
     .hero-rocket { width: min(100%, 320px); }
-  }
-  @media (prefers-reduced-motion: reduce) {
-    .hero-rocket[data-playing] video { visibility: hidden; }
-    .hero-rocket[data-playing] img { visibility: visible; }
   }
   .eyebrow {
     display: inline-flex; align-items: center; gap: 8px;
@@ -491,61 +487,11 @@
     </div>
     <figure class="hero-rocket" aria-hidden="true">
       <img src="rocket.webp" alt="" width="480" height="480">
-      <video muted playsinline preload="none" data-src="rocket.webm"></video>
     </figure>
   </div>
 </header>
 
-<script>
-  (() => {
-    const rocket = document.querySelector('.hero-rocket');
-    const video = rocket.querySelector('video');
-    const reduced = matchMedia('(prefers-reduced-motion: reduce)');
-    if (!video.canPlayType('video/webm; codecs="vp9"')) return;
-
-    let inView = false;
-    let canComposite = true;
-    const sync = () => {
-      if (reduced.matches || document.hidden || !inView) {
-        video.pause();
-        if (reduced.matches) rocket.removeAttribute('data-playing');
-        return;
-      }
-      if (video.ended || !canComposite) return;
-      if (!video.hasAttribute('src')) video.src = video.dataset.src;
-      video.play().catch(() => {});
-    };
-
-    video.addEventListener('playing', () => {
-      rocket.toggleAttribute('data-playing', canComposite && !reduced.matches);
-    });
-    video.addEventListener('playing', () => {
-      // Some WebM decoders support VP9 but discard the transparency channel.
-      const canvas = document.createElement('canvas');
-      canvas.width = canvas.height = 1;
-      const ctx = canvas.getContext('2d');
-      if (!ctx) return;
-      try {
-        ctx.drawImage(video, 0, 0);
-        canComposite = ctx.getImageData(0, 0, 1, 1).data[3] === 0;
-      } catch {
-        // A local file can prevent canvas pixel reads.
-        return;
-      }
-      if (!canComposite) {
-        video.pause();
-        rocket.removeAttribute('data-playing');
-      }
-    }, { once: true });
-    video.addEventListener('error', () => rocket.removeAttribute('data-playing'));
-    new IntersectionObserver(([entry]) => {
-      inView = entry.isIntersecting;
-      sync();
-    }, { threshold: 0.25 }).observe(rocket);
-    reduced.addEventListener('change', sync);
-    document.addEventListener('visibilitychange', sync);
-  })();
-</script>
+<script type="module" src="rocket/main.js"></script>
 
 <div class="stage">
   <div class="wrap stage-in">
