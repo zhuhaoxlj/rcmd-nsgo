@@ -2,6 +2,8 @@
 
 一个用 [NSGo](https://nsgo.dev/zh/) 复刻 [rcmd](https://lowtechguys.com/rcmd/) 的 macOS 菜单栏应用：按住右 Command 键，按应用对应的字母，松开即切换。
 
+[![Listed on Awesome NSGo](https://awesomensgo.dev/badge.svg)](https://awesomensgo.dev/apps/rcmd-nsgo)
+
 本项目是独立实现，不包含 rcmd 的代码。行为与协议参考见 [docs/REVERSE-ENGINEERING.md](docs/REVERSE-ENGINEERING.md)。
 
 ## 功能
