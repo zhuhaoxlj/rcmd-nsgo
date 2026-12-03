@@ -7,7 +7,7 @@ DMG := dist/releases/$(SLUG).dmg
 KEYCHAIN := $(CURDIR)/.signing/rcmd-nsgo.keychain-db
 SIGN_IDENTITY ?= rcmd-nsgo Dev
 
-.PHONY: helper icon build dmg run clean signing-identity sign
+.PHONY: helper icon build dmg windows ubuntu run clean signing-identity sign
 
 # The native half: a small Swift executable the Go app talks to.
 helper:
@@ -83,6 +83,14 @@ dmg:
 
 run: helper
 	$(GO) tool nsgo dev .
+
+windows:
+	command -v makensis
+	$(GO) tool nsgo build -target windows_x64 -version $(VERSION)
+
+ubuntu:
+	$(GO) tool nsgo build -target linux_x64 -installers=false -version $(VERSION)
+	./scripts/package-ubuntu.sh "$(VERSION)"
 
 clean:
 	rm -rf build dist

@@ -8,9 +8,13 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 
 	"github.com/mark/rcmd-nsgo/internal/app"
+	"github.com/mark/rcmd-nsgo/internal/helper"
 )
 
 func main() {
+	if helper.RunChild() {
+		return
+	}
 	nsgo.Run(App, nsgo.HideDock())
 }
 

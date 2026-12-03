@@ -16,6 +16,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -78,6 +79,9 @@ func Find() (string, error) {
 	if p := os.Getenv("RCMD_HELPER"); p != "" {
 		return p, nil
 	}
+	if runtime.GOOS == "windows" || runtime.GOOS == "linux" {
+		return os.Executable()
+	}
 	if exe, err := os.Executable(); err == nil {
 		candidate := filepath.Join(filepath.Dir(exe), "rcmd-helper")
 		if info, err := os.Stat(candidate); err == nil && !info.IsDir() {
@@ -105,6 +109,9 @@ func Find() (string, error) {
 // Start launches the helper and begins reading its events.
 func Start(path string) (*Bridge, error) {
 	cmd := exec.Command(path)
+	if (runtime.GOOS == "windows" || runtime.GOOS == "linux") && os.Getenv("RCMD_HELPER") == "" {
+		cmd = exec.Command(path, childFlag)
+	}
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		return nil, err
@@ -124,15 +131,22 @@ func Start(path string) (*Bridge, error) {
 		pending: map[uint64]chan response{},
 		done:    make(chan struct{}),
 	}
-	go b.read(stdout)
 	go func() {
+		defer close(b.events)
+		b.read(stdout)
 		_ = cmd.Wait()
-		b.closeOnce()
 	}()
+	if runtime.GOOS == "windows" || runtime.GOOS == "linux" {
+		if _, err := b.Permissions(); err != nil {
+			_ = cmd.Process.Kill()
+			return nil, err
+		}
+	}
 	return b, nil
 }
 
 func (b *Bridge) read(r io.Reader) {
+	defer b.closeOnce()
 	scanner := bufio.NewScanner(r)
 	scanner.Buffer(make([]byte, 64*1024), 8*1024*1024)
 	for scanner.Scan() {
@@ -185,7 +199,6 @@ func (b *Bridge) read(r io.Reader) {
 			ch <- resp
 		}
 	}
-	b.closeOnce()
 }
 
 // Events is the stream of keyboard events the helper hears.
@@ -204,6 +217,12 @@ func (b *Bridge) Call(action string, payload any, out any) error {
 	}
 	ch := make(chan response, 1)
 	b.mu.Lock()
+	select {
+	case <-b.done:
+		b.mu.Unlock()
+		return io.ErrClosedPipe
+	default:
+	}
 	b.pending[id] = ch
 	b.mu.Unlock()
 	if _, err := b.stdin.Write(append(line, '\n')); err != nil {
@@ -212,7 +231,10 @@ func (b *Bridge) Call(action string, payload any, out any) error {
 		b.mu.Unlock()
 		return err
 	}
-	resp := <-ch
+	resp, received := <-ch
+	if !received {
+		return io.ErrClosedPipe
+	}
 	if !resp.OK {
 		if resp.Error == "" {
 			resp.Error = "helper refused " + action

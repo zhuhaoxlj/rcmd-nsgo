@@ -32,6 +32,14 @@ var messages = map[string][2]string{
 		"按住右 Command 键，然后按应用对应的字母。",
 		"Hold the right Command key, then press the letter of the app you want.",
 	},
+	"settings.subtitleWindows": {
+		"按住右 Windows 键，按应用对应的字母，松开切换。",
+		"Hold Right Windows, press the app's letter, then release to switch.",
+	},
+	"settings.subtitleLinux": {
+		"在 Xorg 会话中，按住右 Super 键，按分配的字母，松开切换。",
+		"On Xorg, hold Right Super, press an assigned letter, then release to switch.",
+	},
 
 	"permissions.title": {
 		"权限",

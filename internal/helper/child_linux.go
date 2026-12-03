@@ -1,0 +1,146 @@
+package helper
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"os"
+	"strings"
+	"sync/atomic"
+
+	"github.com/jezek/xgb"
+	"github.com/jezek/xgb/xproto"
+)
+
+type x11Desktop struct {
+	conn                                *xgb.Conn
+	root                                xproto.Window
+	activeWindow, clientList, windowPID xproto.Atom
+	lastEvent                           atomic.Uint32
+}
+
+func newDesktopBackend() (desktopBackend, error) {
+	if os.Getenv("XDG_SESSION_TYPE") == "wayland" || os.Getenv("WAYLAND_DISPLAY") != "" {
+		return nil, errors.New("rcmd requires an Xorg desktop session on Linux")
+	}
+	conn, err := xgb.NewConn()
+	if err != nil {
+		return nil, fmt.Errorf("connect to X11: %w", err)
+	}
+	x := &x11Desktop{conn: conn, root: xproto.Setup(conn).DefaultScreen(conn).Root}
+	for name, atom := range map[string]*xproto.Atom{
+		"_NET_ACTIVE_WINDOW":        &x.activeWindow,
+		"_NET_CLIENT_LIST_STACKING": &x.clientList,
+		"_NET_WM_PID":               &x.windowPID,
+	} {
+		reply, err := xproto.InternAtom(conn, false, uint16(len(name)), name).Reply()
+		if err != nil {
+			conn.Close()
+			return nil, err
+		}
+		*atom = reply.Atom
+	}
+	return x, nil
+}
+
+func (x *x11Desktop) listen(emit func(Event)) error {
+	const rightSuper = 0xffec
+	const escape = 0xff1b
+	setup := xproto.Setup(x.conn)
+	first := setup.MinKeycode
+	mapping, err := xproto.GetKeyboardMapping(x.conn, first, byte(setup.MaxKeycode-first+1)).Reply()
+	if err != nil {
+		return err
+	}
+	var trigger xproto.Keycode
+	var keys [256]uint32
+	stride := int(mapping.KeysymsPerKeycode)
+	for offset := 0; stride > 0 && offset < len(mapping.Keysyms); offset += stride {
+		code := first + xproto.Keycode(offset/stride)
+		for _, symbol := range mapping.Keysyms[offset : offset+stride] {
+			if symbol == rightSuper {
+				trigger = code
+			}
+			if keys[code] == 0 && (symbol == escape || symbol >= 'a' && symbol <= 'z' || symbol >= 'A' && symbol <= 'Z' || symbol >= '0' && symbol <= '9') {
+				keys[code] = uint32(symbol)
+			}
+		}
+	}
+	if trigger == 0 {
+		return errors.New("no Right Super key (Super_R) in the X11 keyboard map")
+	}
+	if err := xproto.GrabKeyChecked(x.conn, false, x.root, xproto.ModMaskAny, trigger, xproto.GrabModeAsync, xproto.GrabModeAsync).Check(); err != nil {
+		return fmt.Errorf("grab Right Super in X11: %w", err)
+	}
+	go func() {
+		hold := triggerHold{emit: emit}
+		var pressed [256]bool
+		for {
+			event, err := x.conn.WaitForEvent()
+			if event == nil && err == nil {
+				return
+			}
+			switch key := event.(type) {
+			case xproto.KeyPressEvent:
+				x.lastEvent.Store(uint32(key.Time))
+				if key.Detail == trigger {
+					hold.trigger(true)
+				} else if hold.active && !pressed[key.Detail] {
+					pressed[key.Detail] = true
+					symbol := keys[key.Detail]
+					hold.selectKey(symbol, symbol == escape, key.State&xproto.ModMask1 != 0)
+				}
+			case xproto.KeyReleaseEvent:
+				x.lastEvent.Store(uint32(key.Time))
+				pressed[key.Detail] = false
+				if key.Detail == trigger {
+					hold.trigger(false)
+					clear(pressed[:])
+				}
+			}
+		}
+	}()
+	return nil
+}
+
+func (x *x11Desktop) property(window xproto.Window, property, kind xproto.Atom, length uint32) []byte {
+	reply, err := xproto.GetProperty(x.conn, false, window, property, kind, 0, length).Reply()
+	if err != nil || reply == nil {
+		return nil
+	}
+	return reply.Value
+}
+
+func (x *x11Desktop) windows() ([]nativeWindow, error) {
+	var active xproto.Window
+	if data := x.property(x.root, x.activeWindow, xproto.AtomWindow, 1); len(data) >= 4 {
+		active = xproto.Window(xgb.Get32(data))
+	}
+	list := x.property(x.root, x.clientList, xproto.AtomWindow, 4096)
+	var windows []nativeWindow
+	for end := len(list); end >= 4; end -= 4 {
+		id := xproto.Window(xgb.Get32(list[end-4 : end]))
+		_, class, _ := bytes.Cut(x.property(id, xproto.AtomWmClass, xproto.AtomString, 256), []byte{0})
+		name := string(bytes.TrimRight(class, "\x00"))
+		if name == "" {
+			continue
+		}
+		var pid int
+		if data := x.property(id, x.windowPID, xproto.AtomCardinal, 1); len(data) >= 4 {
+			pid = int(xgb.Get32(data))
+		}
+		if pid == os.Getppid() {
+			continue
+		}
+		windows = append(windows, nativeWindow{id: uintptr(id), app: App{BundleID: strings.ToLower(name), Name: name, PID: pid, Active: id == active}})
+	}
+	return windows, nil
+}
+
+func (x *x11Desktop) focus(id uintptr) error {
+	message := xproto.ClientMessageEvent{
+		Format: 32, Window: xproto.Window(id), Type: x.activeWindow,
+		Data: xproto.ClientMessageDataUnionData32New([]uint32{2, x.lastEvent.Load(), 0, 0, 0}),
+	}
+	return xproto.SendEventChecked(x.conn, false, x.root, xproto.EventMaskSubstructureRedirect|xproto.EventMaskSubstructureNotify, string(message.Bytes())).Check()
+}

@@ -5,10 +5,12 @@ package app
 import (
 	"encoding/base64"
 	"fmt"
+	"runtime"
 	"sort"
 	"strings"
 	"time"
 
+	"github.com/nsgo-dev/nsgo"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/desktop"
 
@@ -128,32 +130,37 @@ func (s *State) setLanguage(v string) {
 // Start opens the app's surfaces and begins listening to the helper.
 func (s *State) Start() {
 	cx := s.cx
-	desktop.SetShutdownMode(cx, desktop.ShutdownOnExplicit)
-
-	s.settingsWindow = s.openSettingsWindow(true)
-
 	s.panel = desktop.OpenPanel(cx, desktop.PanelOptions{
 		Width: 760, Height: 500, NoActivate: true,
 	}, func(cx *core.Scope) core.Node { return s.SwitcherView(cx) })
+
+	if runtime.GOOS == "linux" {
+		nsgo.SetMainView(cx, s.SettingsView)
+		s.startHelper()
+		return
+	}
+	desktop.SetShutdownMode(cx, desktop.ShutdownOnExplicit)
+
+	s.settingsWindow = s.openSettingsWindow(true)
 
 	desktop.NewTray(cx, desktop.TrayOptions{
 		Title:   "\u2318",
 		Tooltip: s.tr("tray.tooltip"),
 		Menu: func() []desktop.MenuItem {
-			return []desktop.MenuItem{
+			items := []desktop.MenuItem{
 				{Label: s.tr("tray.settings"), OnSelect: func() {
 					s.showSettings()
 				}},
 				{Label: s.tr("tray.pause"), Checkable: true, Checked: s.paused, OnSelect: func() {
 					s.paused = !s.paused
 				}},
-				{Separator: true},
-				{Label: s.tr("tray.accessibility"), OnSelect: func() {
-					cx.OpenURL("x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility", nil)
-				}},
-				{Separator: true},
-				{Label: s.tr("tray.quit"), Role: desktop.MenuQuit, OnSelect: func() { cx.Quit() }},
 			}
+			if runtime.GOOS == "darwin" {
+				items = append(items, desktop.MenuItem{Separator: true}, desktop.MenuItem{Label: s.tr("tray.accessibility"), OnSelect: func() {
+					cx.OpenURL("x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility", nil)
+				}})
+			}
+			return append(items, desktop.MenuItem{Separator: true}, desktop.MenuItem{Label: s.tr("tray.quit"), Role: desktop.MenuQuit, OnSelect: func() { cx.Quit() }})
 		},
 	})
 
@@ -183,6 +190,9 @@ func (s *State) openSettingsWindow(hidden bool) *desktop.Window {
 // showSettings brings the settings window up, reopening it when it was
 // closed outright.
 func (s *State) showSettings() {
+	if runtime.GOOS == "linux" {
+		return
+	}
 	if s.settingsWindow == nil || s.settingsWindow.Closed() {
 		s.settingsWindow = s.openSettingsWindow(false)
 	}
@@ -250,7 +260,7 @@ func (s *State) onEvent(ev helper.Event) {
 }
 
 func (s *State) beginHold(holdID uint64) {
-	if s.paused || s.holding || s.panel == nil {
+	if s.paused || s.holding {
 		if s.bridge != nil {
 			go s.bridge.ReportShortcut(holdID, "hold", "ignored")
 		}
@@ -263,7 +273,7 @@ func (s *State) beginHold(holdID uint64) {
 	s.status.Set("")
 	s.entries.Set(s.buildEntries(s.switcherApps))
 	// Show cached rows immediately and fill in new window counts separately.
-	if !s.settings.HidePanel {
+	if s.panel != nil && !s.settings.HidePanel {
 		s.panel.Show()
 		s.refreshWindowCounts()
 	}

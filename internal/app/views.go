@@ -3,6 +3,7 @@ package app
 import (
 	"encoding/base64"
 	"fmt"
+	"runtime"
 	"sort"
 	"strings"
 
@@ -80,8 +81,10 @@ func (s *State) settingsBody(cx *core.Scope) core.Node {
 	// assignment picker keeps its own state internally.
 	draftIgnore := core.NewSignal(cx, "")
 	loginOn := core.NewSignal(cx, false)
-	desktop.LaunchAtLogin(cx, func(on bool) { cx.Post(func() { loginOn.Set(on) }) })
-	s.refreshPermissions()
+	if runtime.GOOS == "darwin" {
+		desktop.LaunchAtLogin(cx, func(on bool) { cx.Post(func() { loginOn.Set(on) }) })
+		s.refreshPermissions()
+	}
 	s.refreshPickableApps()
 
 	card := func(children ...core.Node) core.Node {
@@ -133,12 +136,20 @@ func (s *State) settingsBody(cx *core.Scope) core.Node {
 		}}
 	}
 
+	subtitle := "settings.subtitle"
+	if runtime.GOOS == "windows" {
+		subtitle = "settings.subtitleWindows"
+	} else if runtime.GOOS == "linux" {
+		subtitle = "settings.subtitleLinux"
+	}
 	children := []core.Node{
 		core.View{Style: core.Style{Gap: 4}, Children: []core.Node{
 			ui.Text("rcmd-nsgo", 26, ui.Bold, c.Text),
-			ui.Text(s.tr("settings.subtitle"), 13, ui.Regular, c.Muted),
+			wrapped(ui.Text(s.tr(subtitle), 13, ui.Regular, c.Muted)),
 		}},
-		card(
+	}
+	if runtime.GOOS == "darwin" {
+		children = append(children, card(
 			ui.Text(s.tr("permissions.title"), 13, ui.Semibold, c.Text),
 			ui.Text(s.tr("permissions.detail"), 11, ui.Regular, c.Muted),
 			permRow(s.tr("permissions.accessibility"), func() bool { return s.permission.Get().Accessibility }),
@@ -162,31 +173,38 @@ func (s *State) settingsBody(cx *core.Scope) core.Node {
 				}
 				return ui.Text(s.tr("permissions.stale"), 10, ui.Regular, c.Danger)
 			}),
-		),
-		card(
-			ui.Text(s.tr("settings.behaviour.title"), 13, ui.Semibold, c.Text),
-			behaviorRow(s.tr("behaviour.assignWithOption"), s.tr("behaviour.assignWithOptionDetail"),
-				func() bool { return s.settings.AssignWithOption }, func(on bool) {
-					s.settings.AssignWithOption = on
-					s.save()
-				}),
-			behaviorRow(s.tr("behaviour.cycleWindows"), s.tr("behaviour.cycleWindowsDetail"),
-				func() bool { return s.settings.CycleWindows }, func(on bool) {
-					s.settings.CycleWindows = on
-					s.save()
-				}),
-			behaviorRow(s.tr("behaviour.hidePanel"), s.tr("behaviour.hidePanelDetail"),
-				func() bool { return s.settings.HidePanel }, func(on bool) {
-					s.settings.HidePanel = on
-					s.save()
-				}),
-			behaviorRow(s.tr("behaviour.launchAtLogin"), s.tr("behaviour.launchAtLoginDetail"),
-				func() bool { return loginOn.Get() }, func(on bool) {
-					desktop.SetLaunchAtLogin(cx, on)
-					loginOn.Set(on)
-				}),
-		),
+		))
+	} else {
+		children = append(children, wrapped(ui.Textf(func() string { return s.status.Get() }, 11, ui.Regular, c.Muted)))
 	}
+	behaviors := []core.Node{
+		ui.Text(s.tr("settings.behaviour.title"), 13, ui.Semibold, c.Text),
+		behaviorRow(s.tr("behaviour.assignWithOption"), s.tr("behaviour.assignWithOptionDetail"),
+			func() bool { return s.settings.AssignWithOption }, func(on bool) {
+				s.settings.AssignWithOption = on
+				s.save()
+			}),
+	}
+	if runtime.GOOS == "darwin" {
+		behaviors = append(behaviors, behaviorRow(s.tr("behaviour.cycleWindows"), s.tr("behaviour.cycleWindowsDetail"),
+			func() bool { return s.settings.CycleWindows }, func(on bool) {
+				s.settings.CycleWindows = on
+				s.save()
+			}))
+	}
+	behaviors = append(behaviors, behaviorRow(s.tr("behaviour.hidePanel"), s.tr("behaviour.hidePanelDetail"),
+		func() bool { return s.settings.HidePanel }, func(on bool) {
+			s.settings.HidePanel = on
+			s.save()
+		}))
+	if runtime.GOOS == "darwin" {
+		behaviors = append(behaviors, behaviorRow(s.tr("behaviour.launchAtLogin"), s.tr("behaviour.launchAtLoginDetail"),
+			func() bool { return loginOn.Get() }, func(on bool) {
+				desktop.SetLaunchAtLogin(cx, on)
+				loginOn.Set(on)
+			}))
+	}
+	children = append(children, card(behaviors...))
 
 	languageVariant := func(lang string) ui.ButtonVariant {
 		if s.language() == i18n.Lang(lang) {
