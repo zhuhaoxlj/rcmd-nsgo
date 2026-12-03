@@ -19,8 +19,8 @@
 | 플랫폼 | 전환 키 | 설치 패키지 |
 | --- | --- | --- |
 | macOS(Apple Silicon) | 오른쪽 Command | GitHub Releases에서 `.dmg` 다운로드 |
-| Windows(x86-64) | 오른쪽 Windows | 소스에서 `.exe` 설치 프로그램 빌드 |
-| Ubuntu 24.04(x86-64) | 오른쪽 Super | 소스에서 `.deb` 빌드 후 로그인 화면에서 **Ubuntu on Xorg** 선택 |
+| Windows(x86-64) | 오른쪽 Windows | GitHub Releases에서 `.exe` 설치 프로그램 다운로드 |
+| Ubuntu 24.04(x86-64) | 오른쪽 Super | GitHub Releases에서 `.deb` 다운로드 후 로그인 화면에서 **Ubuntu on Xorg** 선택 |
 
 Windows와 Ubuntu에서는 열려 있는 창이 있는 앱으로 전환할 수 있습니다. Ubuntu 버전에는 Xorg 세션과 GTK 4.14 이상이 필요합니다.
 
@@ -44,9 +44,9 @@ make ubuntu GO=go
 
 - macOS 패키지를 만들려면 Xcode Command Line Tools(`swiftc`)가 필요합니다. `make run GO=go`로 개발 버전을 실행할 수 있습니다.
 - Windows 패키지를 만들려면 `makensis`가 필요합니다. 생성된 `*-windows-x64-setup.exe`를 실행해 설치합니다.
-- Ubuntu 패키지를 만들려면 `dpkg-deb` 또는 Debian 이미지를 실행할 수 있는 Docker가 필요합니다. 패키지가 있는 디렉터리에서 `sudo apt install ./rcmd-nsgo-0.1.0-linux-x64.deb`를 실행합니다.
+- Ubuntu 패키지를 만들려면 `dpkg-deb` 또는 Debian 이미지를 실행할 수 있는 Docker가 필요합니다. 패키지가 있는 디렉터리에서 `sudo apt install ./rcmd-nsgo-*-linux-x64.deb`를 실행합니다.
 
-패키지와 SHA-256 체크섬은 `dist/releases/`에 저장됩니다. `main` 또는 버전 태그에 푸시하면 [릴리스 워크플로](.github/workflows/release.yml)가 macOS 패키지를 테스트하고 게시합니다. Pull Request에서는 빌드만 실행합니다.
+패키지와 SHA-256 체크섬은 `dist/releases/`에 저장됩니다. [릴리스 워크플로](.github/workflows/release.yml)는 `main`에 푸시하거나 Pull Request를 열 때 세 플랫폼의 빌드를 확인합니다. `nsgo.yaml`과 일치하는 버전 태그를 푸시하면 세 패키지가 함께 게시됩니다.
 
 ## 구조 및 문제 해결
 

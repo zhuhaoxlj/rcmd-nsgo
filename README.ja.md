@@ -19,8 +19,8 @@
 | プラットフォーム | トリガーキー | インストールパッケージ |
 | --- | --- | --- |
 | macOS（Apple Silicon） | 右 Command | GitHub Releases から `.dmg` を取得 |
-| Windows（x86-64） | 右 Windows | ソースから `.exe` インストーラーを作成 |
-| Ubuntu 24.04（x86-64） | 右 Super | ソースから `.deb` を作成し、ログイン時に **Ubuntu on Xorg** を選択 |
+| Windows（x86-64） | 右 Windows | GitHub Releases から `.exe` インストーラーを取得 |
+| Ubuntu 24.04（x86-64） | 右 Super | GitHub Releases から `.deb` を取得し、ログイン時に **Ubuntu on Xorg** を選択 |
 
 Windows と Ubuntu では、ウィンドウを開いているアプリを切り替えられます。Ubuntu 版には Xorg セッションと GTK 4.14 以降が必要です。
 
@@ -44,9 +44,9 @@ make ubuntu GO=go
 
 - macOS のパッケージ作成には Xcode Command Line Tools（`swiftc`）が必要です。開発版は `make run GO=go` で起動できます。
 - Windows のパッケージ作成には `makensis` が必要です。生成された `*-windows-x64-setup.exe` を実行してインストールします。
-- Ubuntu のパッケージ作成には `dpkg-deb`、または Debian イメージを実行できる Docker が必要です。生成物のあるディレクトリで `sudo apt install ./rcmd-nsgo-0.1.0-linux-x64.deb` を実行します。
+- Ubuntu のパッケージ作成には `dpkg-deb`、または Debian イメージを実行できる Docker が必要です。パッケージのあるディレクトリで `sudo apt install ./rcmd-nsgo-*-linux-x64.deb` を実行します。
 
-パッケージと SHA-256 チェックサムは `dist/releases/` に出力されます。`main` またはバージョンタグにプッシュすると、[リリースワークフロー](.github/workflows/release.yml) が macOS 版をテストして公開します。Pull Request ではビルドだけを行います。
+パッケージと SHA-256 チェックサムは `dist/releases/` に出力されます。[リリースワークフロー](.github/workflows/release.yml) は `main` へのプッシュと Pull Request で 3 種類のビルドを確認します。`nsgo.yaml` と一致するバージョンタグをプッシュすると、3 つのパッケージがまとめて公開されます。
 
 ## 構成とトラブルシューティング
 

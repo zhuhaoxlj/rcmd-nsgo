@@ -32,10 +32,10 @@
 
 ## Windows 和 Ubuntu
 
-两个版本面向 x86-64，支持切换已有窗口的应用，并可以在设置中分配字母。GitHub Release 当前提供 macOS 安装包，Windows 和 Ubuntu 安装包可从源码构建。
+两个版本面向 x86-64，支持切换已有窗口的应用，并可以在设置中分配字母。三个平台的安装包均可从 [GitHub Releases](https://github.com/zhuhaoxlj/rcmd-nsgo/releases/latest) 下载。
 
-- **Windows**：运行 `rcmd-nsgo-0.1.0-windows-x64-setup.exe` 安装。按住右 Windows 键，按字母后松开切换。
-- **Ubuntu**：在登录界面选择「Ubuntu on Xorg」，然后运行 `sudo apt install ./rcmd-nsgo-0.1.0-linux-x64.deb`。按住右 Super 键，按字母后松开切换。Ubuntu 24.04 的 GTK 4 依赖由 APT 安装，Wayland 会话暂未支持。切换时请保留应用运行。
+- **Windows**：运行下载的 `*-windows-x64-setup.exe` 安装。按住右 Windows 键，按字母后松开切换。
+- **Ubuntu**：在登录界面选择「Ubuntu on Xorg」，然后在下载目录运行 `sudo apt install ./rcmd-nsgo-*-linux-x64.deb`。按住右 Super 键，按字母后松开切换。Ubuntu 24.04 的 GTK 4 依赖由 APT 安装，Wayland 会话暂未支持。
 
 使用 `make windows` 和 `make ubuntu` 生成安装包及 SHA-256 校验文件，输出到 `dist/releases/`。Windows 打包需要 `makensis`，Ubuntu 打包需要 `dpkg-deb` 或可运行 Debian 容器的 Docker。
 
@@ -98,7 +98,7 @@ make icon     # 由 packaging/icon/Icon.png 生成 AppIcon.icns
 make build    # 构建 .app，放入 helper、重新签名、打包 dmg
 ```
 
-产物：`dist/rcmd-nsgo-0.1.0-macos_arm64/rcmd-nsgo.app`，以及 `dist/releases/` 里的 `rcmd-nsgo-0.1.0-macos-arm64.dmg`、它的 `.sha256` 和 `install.sh` / `install.ps1`。只重做镜像用 `make dmg`；`VERSION=… make build` 可以按别的版本号构建。
+应用在 `dist/rcmd-nsgo-<version>-macos_arm64/`。磁盘镜像、`.sha256` 和安装脚本在 `dist/releases/`。可以用 `make dmg` 单独重做镜像，也可用 `make build VERSION=…` 指定版本。
 
 开发时可用：
 
@@ -108,14 +108,7 @@ make run
 
 ## 发布
 
-`.github/workflows/release.yml` 在**每次推送到 main** 时构建并发布：
-
-1. 在 `macos-15`（Apple Silicon）上跑 `go vet` / `go test`；
-2. `make build GO=go CREATE_IDENTITY=0`，版本号取自 `nsgo.yaml`；
-3. 校验镜像里的 helper、签名和 `.sha256`；
-4. 以 `v<version>`（如 `v0.1.0`）为标签**重建** release —— 不是追加，所以 `install.sh` 认的那个标签永远指向最近一次构建成功的提交。
-
-推 `v*` 标签时改用该标签发布；PR 只构建，不发 release。
+[发布工作流](.github/workflows/release.yml)在推送到 `main` 或提交 PR 时测试、构建并校验三平台包。更新 `nsgo.yaml` 后，推送对应的 `v<version>` 标签会发布 macOS DMG、Windows EXE、Ubuntu DEB、校验文件和安装脚本。每个正式版本保留自己的标签和资产。
 
 CI 上没有开发机那张证书（`CREATE_IDENTITY=0` 也不会现场造一张），所以默认是 **ad-hoc 签名**：它的 designated requirement 是 cdhash，等于每次更新都要重新授权。要固定身份就配上这四个 secret：
 

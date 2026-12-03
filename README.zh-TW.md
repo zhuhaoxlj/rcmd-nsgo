@@ -19,8 +19,8 @@
 | 平台 | 觸發鍵 | 安裝套件 |
 | --- | --- | --- |
 | macOS（Apple Silicon） | 右 Command | 從 GitHub Releases 下載 `.dmg` |
-| Windows（x86-64） | 右 Windows | 從原始碼建置 `.exe` 安裝程式 |
-| Ubuntu 24.04（x86-64） | 右 Super | 從原始碼建置 `.deb`，登入時選擇 **Ubuntu on Xorg** |
+| Windows（x86-64） | 右 Windows | 從 GitHub Releases 下載 `.exe` 安裝程式 |
+| Ubuntu 24.04（x86-64） | 右 Super | 從 GitHub Releases 下載 `.deb`，登入時選擇 **Ubuntu on Xorg** |
 
 Windows 和 Ubuntu 可切換已有開啟視窗的應用程式。Ubuntu 版需要 Xorg 工作階段和 GTK 4.14 以上版本。
 
@@ -44,9 +44,9 @@ make ubuntu GO=go
 
 - macOS 需要 Xcode Command Line Tools（`swiftc`）。使用 `make run GO=go` 啟動開發版本。
 - Windows 打包需要 `makensis`。執行產生的 `*-windows-x64-setup.exe` 進行安裝。
-- Ubuntu 打包需要 `dpkg-deb`，或能執行 Debian 映像的 Docker。在套件所在目錄執行 `sudo apt install ./rcmd-nsgo-0.1.0-linux-x64.deb` 安裝。
+- Ubuntu 打包需要 `dpkg-deb`，或能執行 Debian 映像的 Docker。在套件所在目錄執行 `sudo apt install ./rcmd-nsgo-*-linux-x64.deb` 安裝。
 
-安裝套件與 SHA-256 校驗檔輸出至 `dist/releases/`。推送到 `main` 或版本標籤時，[發佈工作流程](.github/workflows/release.yml)會測試並發佈 macOS 套件。Pull Request 只執行建置。
+安裝套件與 SHA-256 校驗檔輸出至 `dist/releases/`。[發佈工作流程](.github/workflows/release.yml)會在推送到 `main` 或提交 Pull Request 時檢查三個平台的建置。推送與 `nsgo.yaml` 相符的版本標籤時，會一併發佈三個套件。
 
 ## 架構與疑難排解
 

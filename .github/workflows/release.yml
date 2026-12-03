@@ -1,10 +1,7 @@
 name: Release
 
-# Every push to main is packaged and published. The release tag follows the
-# version in nsgo.yaml and is rebuilt rather than added to, so `install.sh`
-# — which asks for that one tag — always installs the newest commit. A v*
-# tag publishes under that tag instead, and a pull request only builds, so
-# a commit that does not compile never reaches a release.
+# Main and pull requests check packaging. Version tags publish all three
+# installers together and keep earlier tags and their files available.
 on:
   push:
     branches: [main]
@@ -13,7 +10,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 # One release per ref at a time; a newer push supersedes the one in flight.
 concurrency:
@@ -76,18 +73,15 @@ jobs:
             -k "$SIGNING_KEYCHAIN_PASSWORD" "$keychain"
           rm -f "$RUNNER_TEMP/identity.p12"
 
-      # A tag build publishes under the tag; anything else under the version
-      # nsgo.yaml carries, which `-version` writes into the install scripts.
-      - name: Work out the version
+      - name: Verify version
         id: version
         run: |
-          if [ "$GITHUB_REF_TYPE" = tag ]; then
-            tag="$GITHUB_REF_NAME"
-          else
-            tag="v$(sed -n 's/^version:[[:space:]]*//p' nsgo.yaml | head -1)"
+          version=$(sed -n 's/^version:[[:space:]]*//p' nsgo.yaml | head -1)
+          if [ "$GITHUB_REF_TYPE" = tag ] && [ "$GITHUB_REF_NAME" != "v$version" ]; then
+            echo "Tag $GITHUB_REF_NAME must match nsgo.yaml version $version" >&2
+            exit 1
           fi
-          echo "tag=$tag" >> "$GITHUB_OUTPUT"
-          echo "version=${tag#v}" >> "$GITHUB_OUTPUT"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
 
       - name: Build and package
         env:
@@ -107,7 +101,7 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: release
+          name: release-macos
           if-no-files-found: error
           path: |
             dist/releases/*.dmg
@@ -115,44 +109,78 @@ jobs:
             dist/releases/install.sh
             dist/releases/install.ps1
 
-  release:
-    needs: build
-    if: github.event_name != 'pull_request'
+  desktop:
     runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Install packaging tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y nsis
+      - name: Test and package
+        run: |
+          go vet ./...
+          GOOS=windows GOARCH=amd64 go vet ./...
+          go test ./...
+          make windows ubuntu GO=go
+      - name: Check x86-64 packages
+        run: |
+          (cd dist/releases && sha256sum -c ./*.deb.sha256 ./*.exe.sha256)
+          test "$(dpkg-deb -f dist/releases/*-linux-x64.deb Architecture)" = amd64
+          file dist/*-windows_x64/rcmd-nsgo.exe | grep -q 'x86-64'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-desktop
+          if-no-files-found: error
+          path: |
+            dist/releases/*.deb
+            dist/releases/*.deb.sha256
+            dist/releases/*.exe
+            dist/releases/*.exe.sha256
+
+  release:
+    needs: [build, desktop]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
 
       - uses: actions/download-artifact@v4
         with:
-          name: release
+          pattern: release-*
+          merge-multiple: true
           path: assets
 
       - name: Publish
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          set -eu
-          if [ "$GITHUB_REF_TYPE" = tag ]; then
-            tag="$GITHUB_REF_NAME"
-          else
-            tag="v$(sed -n 's/^version:[[:space:]]*//p' nsgo.yaml | head -1)"
+          set -euo pipefail
+          tag="$GITHUB_REF_NAME"
+          version="${tag#v}"
+          for name in \
+            "rcmd-nsgo-$version-macos-arm64.dmg" \
+            "rcmd-nsgo-$version-windows-x64-setup.exe" \
+            "rcmd-nsgo-$version-linux-x64.deb"; do
+            test -s "assets/$name"
+            test -s "assets/$name.sha256"
+          done
+          test -s assets/install.sh
+          test -s assets/install.ps1
+          (cd assets && sha256sum -c ./*.sha256)
+          if gh release view "$tag" --json isDraft --jq .isDraft | grep -qx false; then
+            echo "$tag is already published"
+            exit 0
           fi
-          short="${GITHUB_SHA:0:7}"
-          subject="$(git log -1 --pretty=%s)"
-          notes="$(printf '%s\n' \
-            "提交：[\`$short\`](https://github.com/$GITHUB_REPOSITORY/commit/$GITHUB_SHA) · $subject" \
-            "" \
-            "安装：" \
-            "" \
-            '```sh' \
-            "curl -fsSL https://github.com/$GITHUB_REPOSITORY/releases/latest/download/install.sh | sh" \
-            '```' \
-            "" \
-            "标签 \`$tag\` 随每次提交重建，永远指向最近一次构建成功的那个提交。")"
-          # The tag is rolling, so the assets and the tag have to agree on the
-          # commit: the release is rebuilt rather than added to.
-          gh release delete "$tag" --cleanup-tag --yes >/dev/null 2>&1 || true
-          gh release create "$tag" assets/* \
-            --target "$GITHUB_SHA" \
-            --title "$tag" \
-            --notes "$notes"
+          if ! gh release view "$tag" >/dev/null 2>&1; then
+            gh release create "$tag" --draft --verify-tag --title "$tag" --generate-notes \
+              --notes 'macOS (Apple Silicon): DMG · Windows (x86-64): EXE · Ubuntu (x86-64, Xorg): DEB. SHA-256 checksums are included.'
+          fi
+          gh release upload "$tag" assets/* --clobber
+          gh release edit "$tag" --draft=false

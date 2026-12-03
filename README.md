@@ -19,8 +19,8 @@ A keyboard-driven app switcher built with [NSGo](https://nsgo.dev/), inspired by
 | Platform | Trigger | Package |
 | --- | --- | --- |
 | macOS, Apple Silicon | Right Command | `.dmg` from GitHub Releases |
-| Windows, x86-64 | Right Windows | Build the `.exe` installer from source |
-| Ubuntu 24.04, x86-64 | Right Super | Build the `.deb` from source. Select **Ubuntu on Xorg** at login |
+| Windows, x86-64 | Right Windows | `.exe` installer from GitHub Releases |
+| Ubuntu 24.04, x86-64 | Right Super | `.deb` from GitHub Releases. Select **Ubuntu on Xorg** at login |
 
 Windows and Ubuntu switch between apps with open windows. The Ubuntu build requires an Xorg session and GTK 4.14 or later.
 
@@ -44,9 +44,9 @@ make ubuntu GO=go      # Ubuntu: create the amd64 Debian package
 
 - macOS packaging requires Xcode Command Line Tools (`swiftc`). `make run GO=go` starts the development build on macOS.
 - Windows packaging requires `makensis`. Run the resulting `*-windows-x64-setup.exe` to install.
-- Ubuntu packaging requires `dpkg-deb` or Docker with the Debian image. Install the result with `sudo apt install ./rcmd-nsgo-0.1.0-linux-x64.deb` from the package directory.
+- Ubuntu packaging requires `dpkg-deb` or Docker with the Debian image. Install the downloaded `.deb` with `sudo apt install ./rcmd-nsgo-*-linux-x64.deb` from the package directory.
 
-Packages and SHA-256 checksums are written to `dist/releases/`. The [Release workflow](.github/workflows/release.yml) tests and publishes the macOS package on pushes to `main` and version tags. Pull requests run the build only.
+Packages and SHA-256 checksums are written to `dist/releases/`. The [Release workflow](.github/workflows/release.yml) checks all three builds on pushes to `main` and on pull requests. A version tag matching `nsgo.yaml` publishes the three packages together.
 
 ## Architecture and troubleshooting
 

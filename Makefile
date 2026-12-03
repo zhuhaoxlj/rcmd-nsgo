@@ -1,6 +1,6 @@
 GO ?= $(HOME)/sdk/go1.27.3/bin/go
-# Bumped when the release version changes; a tag build overrides it.
-VERSION ?= 0.1.0
+# Use the app version by default; a tag build can override it.
+VERSION ?= $(shell sed -n 's/^version:[[:space:]]*//p' nsgo.yaml | head -1)
 SLUG := rcmd-nsgo-$(VERSION)-macos-arm64
 APP := dist/rcmd-nsgo-$(VERSION)-macos_arm64/rcmd-nsgo.app
 DMG := dist/releases/$(SLUG).dmg
