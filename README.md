@@ -167,3 +167,7 @@ docs/REVERSE-ENGINEERING.md  逆向笔记
 - 面板不支持鼠标滚轮/键盘上下选择，只用字母。
 - 动态字母排序是「当前应用优先，其余按名称」，与 rcmd 未逐项对齐。
 - 构建产物使用项目自签名证书，只适合本机使用；换机器后需要重新跑一次 `make signing-identity` 并重新授权。
+
+## 许可证
+
+MIT License，见 [LICENSE](LICENSE)。
