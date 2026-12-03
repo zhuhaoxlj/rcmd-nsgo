@@ -60,6 +60,14 @@ func letterBadge(cx *core.Scope, letter string, filled bool) core.Node {
 // SettingsView is the window the menu bar item opens. Switching the
 // language builds it again, so its text follows at once.
 func (s *State) SettingsView(cx *core.Scope) core.Node {
+	// A menu bar app has no main menu, so the standard ⌘W "Close" item is
+	// missing and the window would not respond to it. Bind the shortcut
+	// here and hide the window as its close button does.
+	cx.OnKeyWith("mod+w", core.KeyOptions{When: core.KeyAlways}, func() {
+		if s.settingsWindow != nil {
+			s.settingsWindow.Hide()
+		}
+	})
 	return core.Dynamic(func(cx *core.Scope) core.Node {
 		_ = s.lang.Get()
 		return s.settingsBody(cx)

@@ -36,6 +36,20 @@ func TestSwitcherCardsKeepEqualHeights(t *testing.T) {
 	}
 }
 
+func TestSettingsWindowBindsCommandW(t *testing.T) {
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		s := New(cx)
+		return s.SettingsView(cx)
+	}, nsgotest.Size(680, 760))
+
+	for _, k := range app.Keymap {
+		if k == "mod+w" {
+			return
+		}
+	}
+	t.Fatalf("settings window keymap = %v, want mod+w", app.Keymap)
+}
+
 func app(name, bundle string, windows int) helper.App {
 	return helper.App{BundleID: bundle, Name: name, Windows: windows, WindowsKnown: true}
 }
