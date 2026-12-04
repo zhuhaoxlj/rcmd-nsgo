@@ -11,6 +11,25 @@ import (
 	"github.com/mark/rcmd-nsgo/internal/model"
 )
 
+func TestMissingPermissionSettings(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		permissions helper.Permission
+		want        string
+	}{
+		{"both missing", helper.Permission{}, accessibilitySettings},
+		{"only accessibility missing", helper.Permission{InputMonitoring: true}, accessibilitySettings},
+		{"only input monitoring missing", helper.Permission{Accessibility: true}, inputMonitoringSettings},
+		{"both granted", helper.Permission{Accessibility: true, InputMonitoring: true}, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := missingPermissionSettings(tc.permissions); got != tc.want {
+				t.Fatalf("settings URL = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
 func TestSettingsInputContrast(t *testing.T) {
 	for _, test := range []struct {
 		name       string

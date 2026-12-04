@@ -16,7 +16,20 @@ import (
 	"github.com/mark/rcmd-nsgo/internal/model"
 )
 
-const accessibilitySettings = "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"
+const (
+	accessibilitySettings   = "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"
+	inputMonitoringSettings = "x-apple.systempreferences:com.apple.preference.security?Privacy_ListenEvent"
+)
+
+func missingPermissionSettings(p helper.Permission) string {
+	if !p.Accessibility {
+		return accessibilitySettings
+	}
+	if !p.InputMonitoring {
+		return inputMonitoringSettings
+	}
+	return ""
+}
 
 // wrapped lets a line break inside its column instead of running past it.
 func wrapped(t core.Text) core.Text {
@@ -176,9 +189,11 @@ func (s *State) settingsBody(cx *core.Scope) core.Node {
 			permRow(s.tr("permissions.inputMonitoring"), func() bool { return s.permission.Get().InputMonitoring }),
 			core.View{Style: core.Style{Direction: core.Row, Gap: 8, Wrap: core.Wrap}, Children: []core.Node{
 				ui.Button{Text: s.tr("permissions.request"), Variant: ui.ButtonPrimary, OnPress: func() {
-					if s.bridge != nil {
-						go func() { _ = s.bridge.RequestPermissions() }()
-					}
+					s.checkPermissions(func(p helper.Permission) {
+						if url := missingPermissionSettings(p); url != "" {
+							cx.OpenURL(url, nil)
+						}
+					})
 				}},
 				ui.Button{Text: s.tr("permissions.open"), Variant: ui.ButtonSecondary, OnPress: func() {
 					cx.OpenURL(accessibilitySettings, nil)

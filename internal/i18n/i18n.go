@@ -76,6 +76,10 @@ var messages = map[string][2]string{
 		"重新检查",
 		"Recheck",
 	},
+	"permissions.checkFailed": {
+		"无法检查系统权限：%s",
+		"Could not check system permissions: %s",
+	},
 	"permissions.stale": {
 		"系统设置里可能已经勾选了 rcmd-nsgo，这里却仍显示未授权。这通常是因为那个开关属于更早的构建：macOS 把授权绑定到应用的代码签名，而用 ad-hoc 方式（codesign -s -）签名的构建每次都会换掉这个签名。改用项目固定的签名身份即可（make signing-identity，再 make build），或者在系统设置里把本应用关掉再重新打开一次。",
 		"System Settings may show rcmd-nsgo switched on while this window still reads Needed. That happens when the switch belongs to an earlier build: macOS ties the grant to the app's code signature, and a build signed ad-hoc (codesign -s -) changes that signature every time. Sign with the project's fixed identity instead (make signing-identity, then make build), or switch the app off and back on in System Settings after each build.",

@@ -603,14 +603,28 @@ func (s *State) save() {
 }
 
 func (s *State) refreshPermissions() {
+	s.checkPermissions(nil)
+}
+
+// checkPermissions updates the displayed state before acting on the same result.
+func (s *State) checkPermissions(onChecked func(helper.Permission)) {
 	if s.bridge == nil {
 		return
 	}
+	bridge := s.bridge
 	go func() {
-		p, err := s.bridge.Permissions()
+		p, err := bridge.Permissions()
 		s.cx.Post(func() {
-			if err == nil {
-				s.permission.Set(p)
+			if err != nil {
+				if onChecked != nil {
+					s.status.Set(s.trf("permissions.checkFailed", err))
+				}
+				return
+			}
+			s.permission.Set(p)
+			if onChecked != nil {
+				s.status.Set("")
+				onChecked(p)
 			}
 		})
 	}()
