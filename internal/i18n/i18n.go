@@ -29,12 +29,12 @@ func Normalize(v string) Lang {
 // Keys name where the text shows, so a missing one is easy to trace.
 var messages = map[string][2]string{
 	"settings.subtitle": {
-		"按住 %s，按应用对应的字母，松开触发键切换。",
-		"Hold %s, press the app's letter, then release the trigger to switch.",
+		"切换触发键：%s（空格右侧）。按住它，再按应用对应的字母，松开即可切换。",
+		"Switch trigger: %s, to the right of the space bar. Hold it, press the app's letter, then release to switch.",
 	},
 	"settings.subtitleLinux": {
-		"在 Xorg 会话中，按住 %s，按应用对应的字母，松开触发键切换。",
-		"On Xorg, hold %s, press the app's letter, then release the trigger to switch.",
+		"切换触发键：%s（空格右侧）。在 Xorg 会话中按住它，再按应用对应的字母，松开即可切换。",
+		"Xorg switch trigger: %s, to the right of the space bar. Hold it, press the app's letter, then release to switch.",
 	},
 	"key.rightCommand": {"右 Command", "Right Command"},
 	"key.rightAlt":     {"右 Alt（AltGr）", "Right Alt (AltGr)"},
@@ -86,12 +86,12 @@ var messages = map[string][2]string{
 		"Behaviour",
 	},
 	"behaviour.assignWithOption": {
-		"用 %s 分配",
-		"Assign with %s",
+		"快捷分配字母",
+		"Quick letter assignment",
 	},
 	"behaviour.assignWithOptionDetail": {
-		"按住触发键，再按 %s 加一个字母，把该字母分配给当前前台的应用。",
-		"Hold the trigger key and press %s plus a letter to assign the app in front.",
+		"按住 %s，再按 %s + 字母，可给当前应用分配字母。",
+		"While holding %s, press %s + a letter to assign it to the current app.",
 	},
 	"behaviour.cycleWindows": {
 		"循环窗口",

@@ -199,7 +199,7 @@ func (s *State) settingsBody(cx *core.Scope) core.Node {
 	}
 	behaviors := []core.Node{
 		ui.Text(s.tr("settings.behaviour.title"), 13, ui.Semibold, c.Text),
-		behaviorRow(s.trf("behaviour.assignWithOption", assignment), s.trf("behaviour.assignWithOptionDetail", assignment),
+		behaviorRow(s.tr("behaviour.assignWithOption"), s.trf("behaviour.assignWithOptionDetail", trigger, assignment),
 			func() bool { return s.settings.AssignWithOption }, func(on bool) {
 				s.settings.AssignWithOption = on
 				s.save()
