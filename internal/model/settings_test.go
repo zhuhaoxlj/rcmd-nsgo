@@ -2,6 +2,26 @@ package model
 
 import "testing"
 
+func TestAssignShortcutPreservesExistingBindings(t *testing.T) {
+	s := Default()
+	s.Assign("w", "wechat", "微信")
+	s.Assign("o", "openchamber", "OpenChamber")
+	s.Ignore("ignored")
+	before := s.Encode()
+	for _, attempt := range [][2]string{{" W ", "browser"}, {"b", "wechat"}, {"w", "openchamber"}, {"b", "ignored"}} {
+		if s.AssignShortcut(attempt[0], attempt[1], "") || s.Encode() != before {
+			t.Fatalf("shortcut %q changed existing settings: %s", attempt, s.Encode())
+		}
+	}
+	if !s.AssignShortcut("b", "browser", "Browser") || s.Assignments["b"] != "browser" {
+		t.Fatal("an unused letter should be available for a new app")
+	}
+	s.Assign("w", "browser", "Browser")
+	if s.Assignments["w"] != "browser" || s.Assignments["b"] != "" {
+		t.Fatal("explicit edits should still replace an existing binding")
+	}
+}
+
 func TestAssignMovesLetter(t *testing.T) {
 	s := Default()
 	s.Assign("s", "com.apple.Safari", "Safari")

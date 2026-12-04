@@ -100,6 +100,22 @@ func (s *Settings) Assign(letter, bundle, name string) {
 	}
 }
 
+// AssignShortcut only adds new bindings. Editing an existing binding is
+// an explicit action in Settings.
+func (s *Settings) AssignShortcut(letter, bundle, name string) bool {
+	letter = NormalizeLetter(letter)
+	if letter == "" || bundle == "" || s.IsIgnored(bundle) {
+		return false
+	}
+	for assigned, app := range s.Assignments {
+		if assigned == letter || app == bundle {
+			return false
+		}
+	}
+	s.Assign(letter, bundle, name)
+	return true
+}
+
 // RemoveAssignment clears the letter and forgets its name when nothing
 // else uses that bundle.
 func (s *Settings) RemoveAssignment(letter string) {

@@ -90,8 +90,8 @@ var messages = map[string][2]string{
 		"Quick letter assignment",
 	},
 	"behaviour.assignWithOptionDetail": {
-		"按住 %s，再按 %s + 字母，可给当前应用分配字母。",
-		"While holding %s, press %s + a letter to assign it to the current app.",
+		"按住 %s，再按 %s + 空闲字母，为尚未绑定的当前应用分配字母。已有绑定可在设置中修改。",
+		"While holding %s, press %s + an unused letter to assign an unbound app. Edit existing bindings in Settings.",
 	},
 	"behaviour.cycleWindows": {
 		"循环窗口",
@@ -259,6 +259,10 @@ var messages = map[string][2]string{
 	"status.noAppInFront": {
 		"前台没有可分配的应用",
 		"no app in front to assign",
+	},
+	"status.assignmentProtected": {
+		"请为未绑定的应用选择空闲字母。已有绑定可在设置中修改。",
+		"Choose an unused letter for an unbound app. Edit existing bindings in Settings.",
 	},
 
 	"tray.tooltip": {

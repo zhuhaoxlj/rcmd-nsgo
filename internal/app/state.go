@@ -358,15 +358,30 @@ func (s *State) onLetter(ev helper.Event) string {
 		return "invalidLetter"
 	}
 	if ev.Option && s.settings.AssignWithOption {
+		if s.settings.Assignments[letter] != "" {
+			s.status.Set(s.tr("status.assignmentProtected"))
+			return "assignmentProtected"
+		}
+		holdID := s.holdID
 		go func() {
 			app, err := s.bridge.Frontmost()
 			s.cx.Post(func() {
 				if err != nil || app.BundleID == "" {
-					s.status.Set(s.tr("status.noAppInFront"))
+					if s.holdID == holdID {
+						s.status.Set(s.tr("status.noAppInFront"))
+					}
 					return
 				}
-				s.settings.Assign(letter, app.BundleID, app.Name)
+				if !s.settings.AssignShortcut(letter, app.BundleID, app.Name) {
+					if s.holdID == holdID {
+						s.status.Set(s.tr("status.assignmentProtected"))
+					}
+					return
+				}
 				s.save()
+				if !s.holding || s.holdID != holdID {
+					return
+				}
 				s.status.Set(fmt.Sprintf("%s → %s", strings.ToUpper(letter), app.Name))
 				s.entries.Set(s.buildEntries(s.switcherApps))
 				s.selected.Set(letter)
