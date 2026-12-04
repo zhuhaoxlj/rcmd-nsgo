@@ -19,8 +19,8 @@ A keyboard-driven app switcher built with [NSGo](https://nsgo.dev/), inspired by
 | Platform | Trigger | Package |
 | --- | --- | --- |
 | macOS, Apple Silicon | Right Command | `.dmg` from GitHub Releases |
-| Windows, x86-64 | Right Windows | `.exe` installer from GitHub Releases |
-| Ubuntu 24.04, x86-64 | Right Super | `.deb` from GitHub Releases. Select **Ubuntu on Xorg** at login |
+| Windows, x86-64 | Right Alt (AltGr) | `.exe` installer from GitHub Releases |
+| Ubuntu 24.04, x86-64 | Right Alt (AltGr) | `.deb` from GitHub Releases. Select **Ubuntu on Xorg** at login |
 
 Windows and Ubuntu switch between apps with open windows. The Ubuntu build requires an Xorg session and GTK 4.14 or later.
 

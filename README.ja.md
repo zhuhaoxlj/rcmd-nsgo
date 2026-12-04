@@ -19,8 +19,8 @@
 | プラットフォーム | トリガーキー | インストールパッケージ |
 | --- | --- | --- |
 | macOS（Apple Silicon） | 右 Command | GitHub Releases から `.dmg` を取得 |
-| Windows（x86-64） | 右 Windows | GitHub Releases から `.exe` インストーラーを取得 |
-| Ubuntu 24.04（x86-64） | 右 Super | GitHub Releases から `.deb` を取得し、ログイン時に **Ubuntu on Xorg** を選択 |
+| Windows（x86-64） | 右 Alt（AltGr） | GitHub Releases から `.exe` インストーラーを取得 |
+| Ubuntu 24.04（x86-64） | 右 Alt（AltGr） | GitHub Releases から `.deb` を取得し、ログイン時に **Ubuntu on Xorg** を選択 |
 
 Windows と Ubuntu では、ウィンドウを開いているアプリを切り替えられます。Ubuntu 版には Xorg セッションと GTK 4.14 以降が必要です。
 

@@ -35,20 +35,10 @@ var (
 
 type winDesktop struct{}
 
-type keyboardHookData struct{ vk, scan, flags uint32 }
-
 func newDesktopBackend() (desktopBackend, error) { return winDesktop{}, nil }
 
 func (winDesktop) listen(emit func(Event)) error {
-	const (
-		rightWin         = 0x5c
-		leftAlt          = 0xa4
-		rightAlt         = 0xa5
-		escape           = 0x1b
-		lowLevelKeyboard = 13
-		keyReleased      = 0x80
-		injected         = 0x10
-	)
+	const lowLevelKeyboard = 13
 	started := make(chan error, 1)
 	// Keep pipe I/O off the Windows hook thread, including when the UI stalls.
 	wake := make(chan struct{}, 1)
@@ -78,34 +68,11 @@ func (winDesktop) listen(emit func(Event)) error {
 			default:
 			}
 		}}
-		var captured [256]bool
-		var altDown [2]bool
+		altState, _, _ := getKeyState.Call(winLeftAlt)
+		keyboard := windowsKeyboard{hold: hold, leftAlt: altState&0x8000 != 0}
 		callback := windows.NewCallback(func(code int32, message uintptr, key *keyboardHookData) uintptr {
-			if code == 0 {
-				if key.flags&injected == 0 && key.vk < uint32(len(captured)) {
-					down := key.flags&keyReleased == 0
-					if key.vk == leftAlt || key.vk == rightAlt {
-						altDown[key.vk-leftAlt] = down
-					}
-					switch {
-					case key.vk == rightWin:
-						if down && !hold.active {
-							for i, key := range []uintptr{leftAlt, rightAlt} {
-								state, _, _ := getKeyState.Call(key)
-								altDown[i] = state&0x8000 != 0
-							}
-						}
-						hold.trigger(down)
-						return 1
-					case captured[key.vk]:
-						captured[key.vk] = down
-						return 1
-					case down && hold.active:
-						captured[key.vk] = true
-						hold.selectKey(key.vk, key.vk == escape, altDown[0] || altDown[1])
-						return 1
-					}
-				}
+			if code == 0 && keyboard.handle(*key) {
+				return 1
 			}
 			result, _, _ := callNextHook.Call(0, uintptr(code), message, uintptr(unsafe.Pointer(key)))
 			return result

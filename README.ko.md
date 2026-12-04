@@ -19,8 +19,8 @@
 | 플랫폼 | 전환 키 | 설치 패키지 |
 | --- | --- | --- |
 | macOS(Apple Silicon) | 오른쪽 Command | GitHub Releases에서 `.dmg` 다운로드 |
-| Windows(x86-64) | 오른쪽 Windows | GitHub Releases에서 `.exe` 설치 프로그램 다운로드 |
-| Ubuntu 24.04(x86-64) | 오른쪽 Super | GitHub Releases에서 `.deb` 다운로드 후 로그인 화면에서 **Ubuntu on Xorg** 선택 |
+| Windows(x86-64) | 오른쪽 Alt(AltGr) | GitHub Releases에서 `.exe` 설치 프로그램 다운로드 |
+| Ubuntu 24.04(x86-64) | 오른쪽 Alt(AltGr) | GitHub Releases에서 `.deb` 다운로드 후 로그인 화면에서 **Ubuntu on Xorg** 선택 |
 
 Windows와 Ubuntu에서는 열려 있는 창이 있는 앱으로 전환할 수 있습니다. Ubuntu 버전에는 Xorg 세션과 GTK 4.14 이상이 필요합니다.
 

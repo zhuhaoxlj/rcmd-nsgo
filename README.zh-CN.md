@@ -34,8 +34,8 @@
 
 两个版本面向 x86-64，支持切换已有窗口的应用，并可以在设置中分配字母。三个平台的安装包均可从 [GitHub Releases](https://github.com/zhuhaoxlj/rcmd-nsgo/releases/latest) 下载。
 
-- **Windows**：运行下载的 `*-windows-x64-setup.exe` 安装。按住右 Windows 键，按字母后松开切换。
-- **Ubuntu**：在登录界面选择「Ubuntu on Xorg」，然后在下载目录运行 `sudo apt install ./rcmd-nsgo-*-linux-x64.deb`。按住右 Super 键，按字母后松开切换。Ubuntu 24.04 的 GTK 4 依赖由 APT 安装，Wayland 会话暂未支持。
+- **Windows**：运行下载的 `*-windows-x64-setup.exe` 安装。按住空格右侧的 Alt（AltGr），按字母后松开切换。需要为当前应用分配字母时，按住触发键再按左 Alt 加字母。
+- **Ubuntu**：在登录界面选择「Ubuntu on Xorg」，然后在下载目录运行 `sudo apt install ./rcmd-nsgo-*-linux-x64.deb`。按住空格右侧的 Alt（AltGr），按字母后松开切换。Ubuntu 24.04 的 GTK 4 依赖由 APT 安装，Wayland 会话暂未支持。
 
 使用 `make windows` 和 `make ubuntu` 生成安装包及 SHA-256 校验文件，输出到 `dist/releases/`。Windows 打包需要 `makensis`，Ubuntu 打包需要 `dpkg-deb` 或可运行 Debian 容器的 Docker。
 
@@ -175,7 +175,7 @@ docs/REVERSE-ENGINEERING.md  逆向笔记
 ## 已知限制
 
 - 只复刻了应用级切换；窗口级切换器、每应用设置、Hide/Minimize 键尚未实现。
-- 右 Command 是固定触发键，尚未做成可录制。
+- 触发键按平台固定，macOS 为右 Command，Windows 和 Linux 为右 Alt。
 - 面板不支持鼠标滚轮/键盘上下选择，只用字母。
 - 动态字母排序是「当前应用优先，其余按名称」，与 rcmd 未逐项对齐。
 - 构建产物使用项目自签名证书，只适合本机使用；换机器后需要重新跑一次 `make signing-identity` 并重新授权。

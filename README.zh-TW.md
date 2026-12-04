@@ -19,8 +19,8 @@
 | 平台 | 觸發鍵 | 安裝套件 |
 | --- | --- | --- |
 | macOS（Apple Silicon） | 右 Command | 從 GitHub Releases 下載 `.dmg` |
-| Windows（x86-64） | 右 Windows | 從 GitHub Releases 下載 `.exe` 安裝程式 |
-| Ubuntu 24.04（x86-64） | 右 Super | 從 GitHub Releases 下載 `.deb`，登入時選擇 **Ubuntu on Xorg** |
+| Windows（x86-64） | 右 Alt（AltGr） | 從 GitHub Releases 下載 `.exe` 安裝程式 |
+| Ubuntu 24.04（x86-64） | 右 Alt（AltGr） | 從 GitHub Releases 下載 `.deb`，登入時選擇 **Ubuntu on Xorg** |
 
 Windows 和 Ubuntu 可切換已有開啟視窗的應用程式。Ubuntu 版需要 Xorg 工作階段和 GTK 4.14 以上版本。
 

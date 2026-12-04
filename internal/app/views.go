@@ -27,6 +27,19 @@ func wrapped(t core.Text) core.Text {
 	return t
 }
 
+func settingsInput(c ui.Colors, input core.Input) core.Input {
+	input.StyleFunc = func() core.Style {
+		return core.Style{
+			Height: core.Pt(ui.ButtonHeight), Padding: core.Symmetric(0, 8), CornerRadius: ui.RadiusControl,
+			FontSize: 13, Color: c.Text(), PlaceholderColor: ui.Mix(c.Field(), c.Text(), 0.75),
+			Background: c.Field(), BorderWidth: 1, BorderColor: c.FieldBorder(),
+			CaretColor: c.Text(), SelectionColor: c.Now().Selection,
+			Focus: &core.Style{BorderColor: c.Accent()},
+		}
+	}
+	return input
+}
+
 func letterBadge(cx *core.Scope, letter string, filled bool) core.Node {
 	c := ui.ColorsOf(cx)
 	// On the filled badge the letter sits on the accent, so it takes the
@@ -75,8 +88,16 @@ func (s *State) SettingsView(cx *core.Scope) core.Node {
 	})
 }
 
+func (s *State) keyboardLabels() (trigger, assignment string) {
+	if runtime.GOOS == "windows" || runtime.GOOS == "linux" {
+		return s.tr("key.rightAlt"), s.tr("key.leftAlt")
+	}
+	return s.tr("key.rightCommand"), "Option"
+}
+
 func (s *State) settingsBody(cx *core.Scope) core.Node {
 	c := ui.ColorsOf(cx)
+	secondary := func() core.Color { return ui.Mix(c.Surface(), c.Text(), 0.78) }
 	// draftIgnore is the bundle field of the ignored-apps card; the
 	// assignment picker keeps its own state internally.
 	draftIgnore := core.NewSignal(cx, "")
@@ -132,26 +153,25 @@ func (s *State) settingsBody(cx *core.Scope) core.Node {
 					ui.Switch{Label: label, Checked: live, OnChange: onChange},
 				}},
 			}},
-			wrapped(ui.Text(detail, 11, ui.Regular, c.Muted)),
+			wrapped(ui.Text(detail, 12, ui.Regular, secondary)),
 		}}
 	}
 
+	trigger, assignment := s.keyboardLabels()
 	subtitle := "settings.subtitle"
-	if runtime.GOOS == "windows" {
-		subtitle = "settings.subtitleWindows"
-	} else if runtime.GOOS == "linux" {
+	if runtime.GOOS == "linux" {
 		subtitle = "settings.subtitleLinux"
 	}
 	children := []core.Node{
 		core.View{Style: core.Style{Gap: 4}, Children: []core.Node{
 			ui.Text("rcmd-nsgo", 26, ui.Bold, c.Text),
-			wrapped(ui.Text(s.tr(subtitle), 13, ui.Regular, c.Muted)),
+			wrapped(ui.Text(s.trf(subtitle, trigger), 13, ui.Regular, secondary)),
 		}},
 	}
 	if runtime.GOOS == "darwin" {
 		children = append(children, card(
 			ui.Text(s.tr("permissions.title"), 13, ui.Semibold, c.Text),
-			ui.Text(s.tr("permissions.detail"), 11, ui.Regular, c.Muted),
+			wrapped(ui.Text(s.tr("permissions.detail"), 12, ui.Regular, secondary)),
 			permRow(s.tr("permissions.accessibility"), func() bool { return s.permission.Get().Accessibility }),
 			permRow(s.tr("permissions.inputMonitoring"), func() bool { return s.permission.Get().InputMonitoring }),
 			core.View{Style: core.Style{Direction: core.Row, Gap: 8, Wrap: core.Wrap}, Children: []core.Node{
@@ -165,7 +185,7 @@ func (s *State) settingsBody(cx *core.Scope) core.Node {
 				}},
 				ui.Button{Text: s.tr("permissions.recheck"), Variant: ui.ButtonGhost, OnPress: s.refreshPermissions},
 			}},
-			ui.Textf(func() string { return s.status.Get() }, 11, ui.Regular, c.Muted),
+			ui.Textf(func() string { return s.status.Get() }, 12, ui.Regular, secondary),
 			core.Dynamic(func(*core.Scope) core.Node {
 				p := s.permission.Get()
 				if p.Accessibility && p.InputMonitoring {
@@ -175,11 +195,11 @@ func (s *State) settingsBody(cx *core.Scope) core.Node {
 			}),
 		))
 	} else {
-		children = append(children, wrapped(ui.Textf(func() string { return s.status.Get() }, 11, ui.Regular, c.Muted)))
+		children = append(children, wrapped(ui.Textf(func() string { return s.status.Get() }, 12, ui.Regular, secondary)))
 	}
 	behaviors := []core.Node{
 		ui.Text(s.tr("settings.behaviour.title"), 13, ui.Semibold, c.Text),
-		behaviorRow(s.tr("behaviour.assignWithOption"), s.tr("behaviour.assignWithOptionDetail"),
+		behaviorRow(s.trf("behaviour.assignWithOption", assignment), s.trf("behaviour.assignWithOptionDetail", assignment),
 			func() bool { return s.settings.AssignWithOption }, func(on bool) {
 				s.settings.AssignWithOption = on
 				s.save()
@@ -206,18 +226,19 @@ func (s *State) settingsBody(cx *core.Scope) core.Node {
 	}
 	children = append(children, card(behaviors...))
 
-	languageVariant := func(lang string) ui.ButtonVariant {
-		if s.language() == i18n.Lang(lang) {
-			return ui.ButtonPrimary
+	languageButton := func(lang i18n.Lang, label string) ui.Button {
+		button := ui.Button{Text: label, Variant: ui.ButtonSecondary, OnPress: func() { s.setLanguage(string(lang)) }}
+		if s.language() == lang {
+			button.Color = func() core.Color { return ui.Mix(c.Accent(), core.RGB(0x000000), 0.28) }
 		}
-		return ui.ButtonSecondary
+		return button
 	}
 	children = append(children, card(
 		ui.Text(s.tr("settings.language.title"), 13, ui.Semibold, c.Text),
-		ui.Text(s.tr("settings.language.detail"), 11, ui.Regular, c.Muted),
+		ui.Text(s.tr("settings.language.detail"), 12, ui.Regular, secondary),
 		core.View{Style: core.Style{Direction: core.Row, Gap: 8}, Children: []core.Node{
-			ui.Button{Text: s.tr("settings.language.chinese"), Variant: languageVariant("zh"), OnPress: func() { s.setLanguage("zh") }},
-			ui.Button{Text: s.tr("settings.language.english"), Variant: languageVariant("en"), OnPress: func() { s.setLanguage("en") }},
+			languageButton(i18n.Chinese, s.tr("settings.language.chinese")),
+			languageButton(i18n.English, s.tr("settings.language.english")),
 		}},
 	))
 
@@ -228,7 +249,7 @@ func (s *State) settingsBody(cx *core.Scope) core.Node {
 			assignments := s.SortedAssignments()
 			rows := []core.Node{}
 			if len(assignments) == 0 {
-				rows = append(rows, ui.Text(s.tr("assign.empty"), 11, ui.Regular, c.Muted))
+				rows = append(rows, wrapped(ui.Text(s.tr("assign.empty"), 12, ui.Regular, secondary)))
 			}
 			for _, pair := range assignments {
 				letter, bundle := pair[0], pair[1]
@@ -244,7 +265,7 @@ func (s *State) settingsBody(cx *core.Scope) core.Node {
 				// the text: the caret lands wherever the click put it, so
 				// reading the edited text meant a new key could end up
 				// next to the old one.
-				keyField := core.Input{
+				keyField := settingsInput(c, core.Input{
 					Value: func() string { return strings.ToUpper(letter) },
 					OnKeyPress: func(key string) {
 						if key == "Backspace" {
@@ -261,12 +282,12 @@ func (s *State) settingsBody(cx *core.Scope) core.Node {
 					},
 					TestID: "assign-key-" + bundle,
 					Style:  core.Style{Width: core.Pt(38), TextAlign: core.TextAlignCenter},
-				}
+				})
 				rows = append(rows, core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10, Padding: core.Symmetric(4, 0)}, Children: []core.Node{
 					keyField,
 					core.View{Style: core.Style{FlexGrow: 1, Gap: 1}, Children: []core.Node{
 						ui.Text(name, 13, ui.Medium, c.Text),
-						ui.Text(bundle, 10, ui.Regular, c.Muted),
+						ui.Text(bundle, 11, ui.Regular, secondary),
 					}},
 					ui.Button{Text: s.tr("common.remove"), Variant: ui.ButtonGhost, OnPress: func() {
 						s.settings.RemoveAssignment(letter)
@@ -276,18 +297,18 @@ func (s *State) settingsBody(cx *core.Scope) core.Node {
 			}
 			return core.View{Style: core.Style{Gap: 4}, Children: rows}
 		}),
-		s.assignPicker(cx, c),
+		s.assignPicker(cx, c, secondary),
 	)
 	children = append(children, assignCard)
 
 	ignoredCard := card(
 		ui.Text(s.tr("ignored.title"), 13, ui.Semibold, c.Text),
-		ui.Text(s.tr("ignored.detail"), 11, ui.Regular, c.Muted),
+		wrapped(ui.Text(s.tr("ignored.detail"), 12, ui.Regular, secondary)),
 		core.Dynamic(func(cx *core.Scope) core.Node {
 			_ = s.version.Get()
 			rows := []core.Node{}
 			if len(s.settings.Ignored) == 0 {
-				rows = append(rows, ui.Text(s.tr("ignored.empty"), 11, ui.Regular, c.Muted))
+				rows = append(rows, ui.Text(s.tr("ignored.empty"), 12, ui.Regular, secondary))
 			}
 			_ = s.known.Get() // rebuild with the icons a new listing brings
 			for _, bundle := range s.settings.Ignored {
@@ -314,7 +335,7 @@ func (s *State) settingsBody(cx *core.Scope) core.Node {
 					icon,
 					core.View{Style: core.Style{FlexGrow: 1, Gap: 1, MinWidth: core.Pt(0)}, Children: []core.Node{
 						ui.Text(name, 13, ui.Regular, c.Text),
-						ui.Text(b, 10, ui.Regular, c.Muted),
+						ui.Text(b, 11, ui.Regular, secondary),
 					}},
 					ui.Button{Text: s.tr("common.remove"), Label: s.tr("common.remove") + " " + b, Variant: ui.ButtonGhost, OnPress: func() {
 						s.settings.Unignore(b)
@@ -327,7 +348,7 @@ func (s *State) settingsBody(cx *core.Scope) core.Node {
 			return core.View{Style: core.Style{Gap: 4}, Children: rows}
 		}),
 		core.View{Style: core.Style{Direction: core.Row, Gap: 8, AlignItems: core.AlignCenter}, Children: []core.Node{
-			core.Input{Value: draftIgnore.Get, OnChange: draftIgnore.Set, Placeholder: "com.example.app", Style: core.Style{FlexGrow: 1}},
+			settingsInput(c, core.Input{Value: draftIgnore.Get, OnChange: draftIgnore.Set, Placeholder: "com.example.app", Label: s.tr("ignored.title"), Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(0)}}),
 			ui.Button{Text: s.tr("common.ignore"), Variant: ui.ButtonSecondary, OnPress: func() {
 				bundle := strings.TrimSpace(draftIgnore.Get())
 				if bundle == "" {
@@ -365,7 +386,7 @@ type pickRow struct {
 // that app's key, and pressing the rest of the row gives it the next
 // free letter (or removes it when it already has one). The whole picker
 // reacts to saves, so it never needs the window rebuilt.
-func (s *State) assignPicker(cx *core.Scope, c ui.Colors) core.Node {
+func (s *State) assignPicker(cx *core.Scope, c ui.Colors, secondary func() core.Color) core.Node {
 	query := core.NewSignal(cx, "")
 	note := core.NewSignal(cx, "")
 	rows := core.NewMemoFunc(cx, func() []pickRow {
@@ -383,14 +404,15 @@ func (s *State) assignPicker(cx *core.Scope, c ui.Colors) core.Node {
 		return true
 	})
 
-	help := ui.Text(s.tr("assign.help"), 11, ui.Regular, c.Muted)
+	help := wrapped(ui.Text(s.tr("assign.help"), 12, ui.Regular, secondary))
+	searchLabel := s.tr("assign.search")
 	fieldRow := core.View{Style: core.Style{Direction: core.Row, Gap: 8, AlignItems: core.AlignCenter}, Children: []core.Node{
-		core.Input{Value: query.Get, OnChange: query.Set, Placeholder: s.tr("assign.search"), Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(0)}},
+		settingsInput(c, core.Input{Value: query.Get, OnChange: query.Set, Placeholder: searchLabel, Label: searchLabel, Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(0)}}),
 		ui.Button{Text: s.tr("common.refresh"), Variant: ui.ButtonGhost, OnPress: s.refreshPickableApps},
 	}}
 	empty := core.Dynamic(func(*core.Scope) core.Node {
 		if len(rows.Get()) == 0 {
-			return ui.Text(s.tr("assign.noMatch"), 11, ui.Regular, c.Muted)
+			return ui.Text(s.tr("assign.noMatch"), 12, ui.Regular, secondary)
 		}
 		return core.Group(nil)
 	})
@@ -452,19 +474,9 @@ func (s *State) pickableRow(cx *core.Scope, c ui.Colors, item func() pickRow, no
 		}
 	}
 
-	// A key that is set reads like text; one that is only what the app
-	// would get stays muted, so the slot shows which is which without
-	// adding another color to the row.
-	keyColor := func() core.Color {
-		if r.assigned {
-			return c.Text()
-		}
-		return c.Muted()
-	}
-
 	// The key slot shows the assigned letter, or the one the app would
 	// get; typing into it sets that key, and Backspace removes it.
-	keySlot := core.Input{
+	keySlot := settingsInput(c, core.Input{
 		Value: func() string {
 			if r.assigned {
 				return strings.ToUpper(r.letter)
@@ -494,9 +506,8 @@ func (s *State) pickableRow(cx *core.Scope, c ui.Colors, item func() pickRow, no
 			note.Set(s.trf("assign.set", strings.ToUpper(next), r.name))
 		},
 		TestID: "pick-key-" + r.bundle,
-		Style: core.Style{Width: core.Pt(40), TextAlign: core.TextAlignCenter, FontWeight: core.FontWeightMedium,
-			Color: keyColor()},
-	}
+		Style:  core.Style{Width: core.Pt(40), TextAlign: core.TextAlignCenter, FontWeight: core.FontWeightMedium},
+	})
 
 	// The row is not pressable itself: a press over the key slot has to
 	// reach it, or the slot can never take a key. The action is a button
@@ -522,6 +533,14 @@ func (s *State) pickableRow(cx *core.Scope, c ui.Colors, item func() pickRow, no
 		action,
 		ignore,
 	}}
+	path := ui.Textf(func() string {
+		if r.windows > 1 {
+			return fmt.Sprintf("%s · %s", r.bundle, s.trf("switcher.windows", r.windows))
+		}
+		return r.bundle
+	}, 11, ui.Regular, func() core.Color { return ui.Mix(c.Inset(), c.Text(), 0.78) })
+	path.MaxLines = 1
+	path.EllipsizeMode = core.EllipsizeTail
 	return core.View{
 		StyleFunc: func() core.Style {
 			base := core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10, Padding: core.Symmetric(6, 8), CornerRadius: 8,
@@ -539,12 +558,7 @@ func (s *State) pickableRow(cx *core.Scope, c ui.Colors, item func() pickRow, no
 			icon,
 			core.View{Style: core.Style{FlexGrow: 1, Gap: 1, MinWidth: core.Pt(0)}, Children: []core.Node{
 				ui.Text(r.name, 13, ui.Regular, c.Text),
-				ui.Textf(func() string {
-					if r.windows > 1 {
-						return fmt.Sprintf("%s · %s", r.bundle, s.trf("switcher.windows", r.windows))
-					}
-					return r.bundle
-				}, 9, ui.Regular, c.Muted),
+				path,
 			}},
 			tail,
 		},
@@ -564,6 +578,7 @@ const switcherCardHeight = 86
 
 func (s *State) switcherBody(cx *core.Scope) core.Node {
 	c := ui.ColorsOf(cx)
+	trigger, assignment := s.keyboardLabels()
 	return core.View{Style: core.Style{FlexGrow: 1, Padding: core.All(18), Gap: 12, Background: c.Background()}, Children: []core.Node{
 		core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignBaseline, JustifyContent: core.JustifySpaceBetween}, Children: []core.Node{
 			ui.Text(s.tr("switcher.title"), 20, ui.Semibold, c.Text),
@@ -571,7 +586,7 @@ func (s *State) switcherBody(cx *core.Scope) core.Node {
 				if v := s.status.Get(); v != "" {
 					return v
 				}
-				return s.tr("switcher.hint")
+				return s.trf("switcher.hint", trigger)
 			}, 11, ui.Regular, c.Muted),
 		}},
 		core.List{
@@ -600,7 +615,7 @@ func (s *State) switcherBody(cx *core.Scope) core.Node {
 			},
 		},
 		core.View{Style: core.Style{Direction: core.Row, Gap: 12, Wrap: core.Wrap}, Children: []core.Node{
-			ui.Text(s.tr("switcher.optionHint"), 10, ui.Regular, c.Muted),
+			ui.Text(s.trf("switcher.optionHint", assignment), 10, ui.Regular, c.Muted),
 			ui.Text(s.tr("switcher.shiftHint"), 10, ui.Regular, c.Muted),
 		}},
 	}}

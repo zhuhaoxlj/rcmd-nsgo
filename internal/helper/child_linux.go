@@ -44,37 +44,61 @@ func newDesktopBackend() (desktopBackend, error) {
 }
 
 func (x *x11Desktop) listen(emit func(Event)) error {
-	const rightSuper = 0xffec
-	const escape = 0xff1b
+	const (
+		leftAlt       = 0xffe9
+		rightAlt      = 0xffea
+		altGr         = 0xfe03 // ISO_Level3_Shift
+		escape        = 0xff1b
+		evdevRightAlt = 108 // Standard Xorg keycode for the physical <RALT> key.
+	)
 	setup := xproto.Setup(x.conn)
 	first := setup.MinKeycode
 	mapping, err := xproto.GetKeyboardMapping(x.conn, first, byte(setup.MaxKeycode-first+1)).Reply()
 	if err != nil {
 		return err
 	}
-	var trigger xproto.Keycode
+	var trigger, altGrKey, physicalRightAlt xproto.Keycode
 	var keys [256]uint32
+	var leftAltKeys [256]bool
 	stride := int(mapping.KeysymsPerKeycode)
 	for offset := 0; stride > 0 && offset < len(mapping.Keysyms); offset += stride {
 		code := first + xproto.Keycode(offset/stride)
 		for _, symbol := range mapping.Keysyms[offset : offset+stride] {
-			if symbol == rightSuper {
-				trigger = code
+			switch symbol {
+			case rightAlt:
+				if trigger == 0 {
+					trigger = code
+				}
+			case altGr:
+				if altGrKey == 0 {
+					altGrKey = code
+				}
+			case leftAlt:
+				leftAltKeys[code] = true
+			}
+			if code == evdevRightAlt && (symbol == rightAlt || symbol == altGr) {
+				physicalRightAlt = code
 			}
 			if keys[code] == 0 && (symbol == escape || symbol >= 'a' && symbol <= 'z' || symbol >= 'A' && symbol <= 'Z' || symbol >= '0' && symbol <= '9') {
 				keys[code] = uint32(symbol)
 			}
 		}
 	}
+	if physicalRightAlt != 0 {
+		trigger = physicalRightAlt
+	} else if trigger == 0 {
+		trigger = altGrKey
+	}
 	if trigger == 0 {
-		return errors.New("no Right Super key (Super_R) in the X11 keyboard map")
+		return errors.New("no Right Alt key (Alt_R or AltGr) in the X11 keyboard map")
 	}
 	if err := xproto.GrabKeyChecked(x.conn, false, x.root, xproto.ModMaskAny, trigger, xproto.GrabModeAsync, xproto.GrabModeAsync).Check(); err != nil {
-		return fmt.Errorf("grab Right Super in X11: %w", err)
+		return fmt.Errorf("grab Right Alt in X11: %w", err)
 	}
 	go func() {
 		hold := triggerHold{emit: emit}
 		var pressed [256]bool
+		var leftAltDown bool
 		for {
 			event, err := x.conn.WaitForEvent()
 			if event == nil && err == nil {
@@ -84,11 +108,17 @@ func (x *x11Desktop) listen(emit func(Event)) error {
 			case xproto.KeyPressEvent:
 				x.lastEvent.Store(uint32(key.Time))
 				if key.Detail == trigger {
+					if !hold.active {
+						// State precedes this key press, so Right Alt itself is absent.
+						leftAltDown = key.State&xproto.ModMask1 != 0
+					}
 					hold.trigger(true)
+				} else if leftAltKeys[key.Detail] {
+					leftAltDown = true
 				} else if hold.active && !pressed[key.Detail] {
 					pressed[key.Detail] = true
 					symbol := keys[key.Detail]
-					hold.selectKey(symbol, symbol == escape, key.State&xproto.ModMask1 != 0)
+					hold.selectKey(symbol, symbol == escape, leftAltDown)
 				}
 			case xproto.KeyReleaseEvent:
 				x.lastEvent.Store(uint32(key.Time))
@@ -96,6 +126,8 @@ func (x *x11Desktop) listen(emit func(Event)) error {
 				if key.Detail == trigger {
 					hold.trigger(false)
 					clear(pressed[:])
+				} else if leftAltKeys[key.Detail] {
+					leftAltDown = false
 				}
 			}
 		}

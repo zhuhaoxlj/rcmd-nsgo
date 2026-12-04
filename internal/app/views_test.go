@@ -1,6 +1,7 @@
 package app
 
 import (
+	"math"
 	"testing"
 
 	"github.com/nsgo-dev/nsgo/core"
@@ -9,6 +10,48 @@ import (
 	"github.com/mark/rcmd-nsgo/internal/helper"
 	"github.com/mark/rcmd-nsgo/internal/model"
 )
+
+func TestSettingsInputContrast(t *testing.T) {
+	for _, test := range []struct {
+		name       string
+		appearance core.Appearance
+	}{{"light", core.AppearanceLight}, {"dark", core.AppearanceDark}} {
+		t.Run(test.name, func(t *testing.T) {
+			app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+				cx.SetSubtreeAppearance(test.appearance)
+				s := New(cx)
+				s.pickable.Set([]helper.App{{Name: "Chrome", BundleID: "chrome", Windows: 1}})
+				return s.SettingsView(cx)
+			}, nsgotest.Size(680, 760))
+
+			for _, selector := range []string{"role:textbox 搜索运行中的应用…", "id:pick-key-chrome"} {
+				field := app.Find(selector)
+				for _, color := range []core.Color{field.Input.Style.Color, field.Input.PlaceholderColor} {
+					if ratio := textContrast(color, field.Style.Background); ratio < 4.5 {
+						t.Errorf("%s: contrast %.2f:1, want at least 4.5:1", selector, ratio)
+					}
+				}
+			}
+		})
+	}
+}
+
+func textContrast(foreground, background core.Color) float64 {
+	linear := func(value float64) float64 {
+		if value <= 0.04045 {
+			return value / 12.92
+		}
+		return math.Pow((value+0.055)/1.055, 2.4)
+	}
+	luminance := func(r, g, b float64) float64 {
+		return 0.2126*linear(r) + 0.7152*linear(g) + 0.0722*linear(b)
+	}
+	r, g, b, alpha := foreground.Components()
+	br, bg, bb, _ := background.Components()
+	a := luminance(r*alpha+br*(1-alpha), g*alpha+bg*(1-alpha), b*alpha+bb*(1-alpha))
+	z := luminance(br, bg, bb)
+	return (max(a, z) + 0.05) / (min(a, z) + 0.05)
+}
 
 func TestSwitcherCardsKeepEqualHeights(t *testing.T) {
 	entries := []Entry{

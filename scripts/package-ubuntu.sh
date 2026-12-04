@@ -24,7 +24,7 @@ Maintainer: rcmd-nsgo maintainers (github.com/zhuhaoxlj/rcmd-nsgo)
 Depends: libgtk-4-1 (>= 4.14)
 Homepage: https://github.com/zhuhaoxlj/rcmd-nsgo
 Description: Keyboard-driven application switcher for Xorg
- Hold Right Super, choose an application's letter, then release to switch.
+ Hold Right Alt (AltGr), choose an application's letter, then release to switch.
 EOF
 
 if command -v dpkg-deb >/dev/null 2>&1; then

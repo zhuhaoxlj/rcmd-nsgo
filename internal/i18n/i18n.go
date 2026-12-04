@@ -29,17 +29,16 @@ func Normalize(v string) Lang {
 // Keys name where the text shows, so a missing one is easy to trace.
 var messages = map[string][2]string{
 	"settings.subtitle": {
-		"按住右 Command 键，然后按应用对应的字母。",
-		"Hold the right Command key, then press the letter of the app you want.",
-	},
-	"settings.subtitleWindows": {
-		"按住右 Windows 键，按应用对应的字母，松开切换。",
-		"Hold Right Windows, press the app's letter, then release to switch.",
+		"按住 %s，按应用对应的字母，松开触发键切换。",
+		"Hold %s, press the app's letter, then release the trigger to switch.",
 	},
 	"settings.subtitleLinux": {
-		"在 Xorg 会话中，按住右 Super 键，按分配的字母，松开切换。",
-		"On Xorg, hold Right Super, press an assigned letter, then release to switch.",
+		"在 Xorg 会话中，按住 %s，按应用对应的字母，松开触发键切换。",
+		"On Xorg, hold %s, press the app's letter, then release the trigger to switch.",
 	},
+	"key.rightCommand": {"右 Command", "Right Command"},
+	"key.rightAlt":     {"右 Alt（AltGr）", "Right Alt (AltGr)"},
+	"key.leftAlt":      {"左 Alt", "Left Alt"},
 
 	"permissions.title": {
 		"权限",
@@ -87,12 +86,12 @@ var messages = map[string][2]string{
 		"Behaviour",
 	},
 	"behaviour.assignWithOption": {
-		"用 Option 分配",
-		"Assign with Option",
+		"用 %s 分配",
+		"Assign with %s",
 	},
 	"behaviour.assignWithOptionDetail": {
-		"按住触发键，再按 Option 加一个字母，把该字母分配给当前前台的应用。",
-		"Hold the trigger key and press Option plus a letter to assign the app in front.",
+		"按住触发键，再按 %s 加一个字母，把该字母分配给当前前台的应用。",
+		"Hold the trigger key and press %s plus a letter to assign the app in front.",
 	},
 	"behaviour.cycleWindows": {
 		"循环窗口",
@@ -141,8 +140,8 @@ var messages = map[string][2]string{
 		"Letter assignments",
 	},
 	"assign.empty": {
-		"还没有分配字母。按住右 ⌘ 在应用上按 Option + 字母，或者在下面挑一个运行中的应用。",
-		"No letters assigned yet. Hold right ⌘ and press Option + a letter over an app, or pick a running app below.",
+		"还没有分配字母。可以在下面挑一个运行中的应用。",
+		"No letters assigned yet. Pick a running app below.",
 	},
 	"assign.help": {
 		"要精确指定字母，直接在应用后面的字母格里按键；点右侧的按钮会分配名字里下一个可用字母，已经有字母的则改为移除。",
@@ -217,16 +216,16 @@ var messages = map[string][2]string{
 		"Switch to app",
 	},
 	"switcher.hint": {
-		"松开 ⌘ 切换 · Esc 取消",
-		"Release ⌘ to switch · Esc cancels",
+		"松开 %s 切换 · Esc 取消",
+		"Release %s to switch · Esc cancels",
 	},
 	"switcher.empty": {
-		"还没有应用。请在上面授予辅助功能与输入监控，然后再次按住右 ⌘。",
-		"No apps yet. Grant Accessibility and Input Monitoring above, then hold the right ⌘ again.",
+		"没有可切换的应用。",
+		"No apps to switch to.",
 	},
 	"switcher.optionHint": {
-		"Option + 字母：把该字母分配给前台应用",
-		"Option + letter assigns the app in front",
+		"%s + 字母：把该字母分配给前台应用",
+		"%s + letter assigns the app in front",
 	},
 	"switcher.shiftHint": {
 		"右 Shift + 字母：在共用同一字母的应用间循环",
