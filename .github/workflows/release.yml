@@ -37,9 +37,9 @@ jobs:
     # now fails at queue time with "configuration ... is not supported".
     runs-on: macos-15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v6
         with:
           go-version-file: go.mod
           cache: true
@@ -99,7 +99,7 @@ jobs:
           codesign --verify --strict "$app"
           test -x "$app/Contents/MacOS/rcmd-helper"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: release-macos
           if-no-files-found: error
@@ -112,8 +112,8 @@ jobs:
   desktop:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
         with:
           go-version-file: go.mod
           cache: true
@@ -132,7 +132,7 @@ jobs:
           (cd dist/releases && sha256sum -c ./*.deb.sha256 ./*.exe.sha256)
           test "$(dpkg-deb -f dist/releases/*-linux-x64.deb Architecture)" = amd64
           file dist/*-windows_x64/rcmd-nsgo.exe | grep -q 'x86-64'
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: release-desktop
           if-no-files-found: error
@@ -149,8 +149,8 @@ jobs:
       matrix:
         ubuntu: ['22.04', '24.04']
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v7
         with:
           name: release-desktop
           path: packages
@@ -174,9 +174,9 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v7
         with:
           pattern: release-*
           merge-multiple: true
