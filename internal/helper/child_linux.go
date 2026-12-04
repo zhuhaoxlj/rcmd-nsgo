@@ -96,7 +96,9 @@ func (x *x11Desktop) listen(emit func(Event)) error {
 		return fmt.Errorf("grab Right Alt in X11: %w", err)
 	}
 	go func() {
-		hold := triggerHold{emit: emit}
+		enqueue, closeQueue := queueKeyboardEvents(emit)
+		defer closeQueue()
+		hold := triggerHold{emit: enqueue}
 		var pressed [256]bool
 		var leftAltDown bool
 		for {

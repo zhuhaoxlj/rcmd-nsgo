@@ -6,7 +6,6 @@ import (
 	"os"
 	"runtime"
 	"strings"
-	"sync"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -40,36 +39,13 @@ func newDesktopBackend() (desktopBackend, error) { return winDesktop{}, nil }
 func (winDesktop) listen(emit func(Event)) error {
 	const lowLevelKeyboard = 13
 	started := make(chan error, 1)
-	// Keep pipe I/O off the Windows hook thread, including when the UI stalls.
-	wake := make(chan struct{}, 1)
-	var queueMu sync.Mutex
-	var queue []Event
-	go func() {
-		for range wake {
-			queueMu.Lock()
-			events := queue
-			queue = nil
-			queueMu.Unlock()
-			for _, event := range events {
-				emit(event)
-			}
-		}
-	}()
 	go func() {
 		runtime.LockOSThread()
 		defer runtime.UnlockOSThread()
-		defer close(wake)
-		hold := triggerHold{emit: func(event Event) {
-			queueMu.Lock()
-			queue = append(queue, event)
-			queueMu.Unlock()
-			select {
-			case wake <- struct{}{}:
-			default:
-			}
-		}}
+		enqueue, closeQueue := queueKeyboardEvents(emit)
+		defer closeQueue()
 		altState, _, _ := getKeyState.Call(winLeftAlt)
-		keyboard := windowsKeyboard{hold: hold, leftAlt: altState&0x8000 != 0}
+		keyboard := windowsKeyboard{hold: triggerHold{emit: enqueue}, leftAlt: altState&0x8000 != 0}
 		callback := windows.NewCallback(func(code int32, message uintptr, key *keyboardHookData) uintptr {
 			if code == 0 && keyboard.handle(*key) {
 				return 1

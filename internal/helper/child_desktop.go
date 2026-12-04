@@ -22,6 +22,34 @@ type desktopBackend interface {
 	focus(uintptr) error
 }
 
+// queueKeyboardEvents decouples native input dispatch from stdout. Only
+// the producer closes the queue, after its last call to enqueue.
+func queueKeyboardEvents(emit func(Event)) (enqueue func(Event), closeQueue func()) {
+	wake := make(chan struct{}, 1)
+	var mu sync.Mutex
+	var queue []Event
+	go func() {
+		for range wake {
+			mu.Lock()
+			events := queue
+			queue = nil
+			mu.Unlock()
+			for _, event := range events {
+				emit(event)
+			}
+		}
+	}()
+	return func(event Event) {
+		mu.Lock()
+		queue = append(queue, event)
+		mu.Unlock()
+		select {
+		case wake <- struct{}{}:
+		default:
+		}
+	}, func() { close(wake) }
+}
+
 // RunChild runs the native keyboard backend in a separate process so the
 // keyboard loop can answer even when the UI is busy.
 func RunChild() bool {
