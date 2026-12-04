@@ -3,8 +3,6 @@ import { makeModels } from './models.js';
 import { makeAtmosphere } from './atmosphere.js';
 import { updateFlightPose } from './motion.js';
 
-const flightDuration = 5;
-
 function mount(container) {
   const canvas = document.createElement('canvas');
   const context = canvas.getContext('webgl2', { alpha: true, antialias: true });
@@ -53,10 +51,10 @@ function mount(container) {
   }
 
   function tick(now) {
-    if (previous) elapsed = Math.min(flightDuration, elapsed + Math.min((now - previous) / 1000, 0.05));
+    if (previous) elapsed += Math.min((now - previous) / 1000, 0.05);
     previous = now;
     render(elapsed);
-    if (elapsed < flightDuration) frame = requestAnimationFrame(tick);
+    frame = requestAnimationFrame(tick);
   }
 
   function syncPlayback() {
@@ -64,8 +62,7 @@ function mount(container) {
     previous = 0;
     if (contextLost || document.hidden || !inView) return;
     if (reducedMotion.matches) render(0);
-    else if (elapsed < flightDuration) frame = requestAnimationFrame(tick);
-    else render(elapsed);
+    else frame = requestAnimationFrame(tick);
   }
 
   canvas.addEventListener('webglcontextlost', (event) => {
