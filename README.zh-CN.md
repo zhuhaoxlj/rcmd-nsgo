@@ -79,7 +79,7 @@ macOS
 
 同一个 helper 进程内，`hold` 关联松手、面板刷新和激活，`req` 关联单次 helper 请求。带 `Us` 后缀的值以微秒为单位。
 
-- `release` 记录 helper 何时收到修饰键事件，或由 watchdog 补报松手。`eventAgeUs` 为 `-1` 时没有可用的系统事件时间。
+- `release` 记录 helper 何时收到修饰键事件，或由 watchdog 补报松手。`eventAgeUs` 为 `-1` 时没有可用的系统事件时间。`capturedKeyDowns` 记录这次按住期间被拦截的按键次数，不含已拦截按键的自动重复。为零时，`hold_no_key_down` 额外记录按住与松开时的安全输入状态，以及松开时监听是否启用。单按右 Command 也会产生这条日志。
 - `hold_begin` 标记右 Command 触发。`shortcut_key` 记录字母键识别结果，`shortcut_go` 记录是否选中目标以及为何没有发起切换。两者都用 `hold` 关联，只记录判断结果，不记录字母键或键码。
 - `activate_queued` 和 `activate_begin` 标记请求进入 helper 和开始处理的时刻。`goQueueUs` 是 Go 界面队列等待时间，`helperQueueUs` 是 helper 主队列等待时间。`apps_begin`、`apps_done` 记录应用列表刷新，`counts_begin`、`counts_done` 和 `apps_slow_ax` 记录后台窗口统计。
 - `ax_windows`、`ax_filter`、`ax_raise` 分别记录目标窗口查询、筛选和抬起耗时。目标窗口操作共用 75 毫秒等待预算，超时后仍会提交应用激活。`open_submit` 到 `open_complete` 是系统打开请求的处理时间，`frontmost` 是 helper 观察到目标进入前台的时间。前台通知衡量应用激活，窗口最终绘制的时间仍需结合 WindowServer 日志分析。

@@ -76,6 +76,16 @@ var rightShift = false
 var leftShift = false
 var eventTap: CFMachPort?
 var capturedKeys: Set<Int64> = []
+var capturedKeyDowns = 0
+var secureInputAtHoldBegin = false
+
+// Keep keyboard events in order without making the tap wait for the Go
+// process to drain stdout or for a large app-list response to finish writing.
+let keyboardOutput = DispatchQueue(label: "dev.mark.rcmdnsgo.keyboard-output", qos: .userInitiated)
+
+func sendKeyboardEvent(_ name: String, _ extra: [String: Any] = [:]) {
+    keyboardOutput.async { sendEvent(name, extra) }
+}
 
 // The trigger key and the device-dependent bits that tell the two keys of
 // a kind apart (NX_DEVICERCMDKEYMASK and the Shift pair).
@@ -90,15 +100,21 @@ func setHolding(_ down: Bool, source: String, eventTimestamp: UInt64? = nil) {
     if down && !holding {
         holding = true
         holdID += 1
+        capturedKeyDowns = 0
+        secureInputAtHoldBegin = IsSecureEventInputEnabled()
         switchLog.notice("hold_begin hold=\(holdID) source=\(source, privacy: .public)")
-        sendEvent("hold", ["on": true, "holdID": holdID])
+        sendKeyboardEvent("hold", ["on": true, "holdID": holdID])
     } else if !down && holding {
         let releasedAt = unixMicroseconds()
         let uptime = DispatchTime.now().uptimeNanoseconds
         let eventAge = eventTimestamp.flatMap { $0 > 0 && $0 <= uptime ? Int64((uptime - $0) / 1_000) : nil } ?? -1
         holding = false
-        sendEvent("hold", ["on": false, "holdID": holdID, "releasedAtUs": releasedAt])
-        switchLog.notice("release hold=\(holdID) source=\(source, privacy: .public) eventAgeUs=\(eventAge)")
+        sendKeyboardEvent("hold", ["on": false, "holdID": holdID, "releasedAtUs": releasedAt])
+        switchLog.notice("release hold=\(holdID) source=\(source, privacy: .public) eventAgeUs=\(eventAge) capturedKeyDowns=\(capturedKeyDowns)")
+        if capturedKeyDowns == 0 {
+            let tapEnabled = eventTap.map { CGEvent.tapIsEnabled(tap: $0) } ?? false
+            switchLog.notice("hold_no_key_down hold=\(holdID) secureInputAtBegin=\(secureInputAtHoldBegin) secureInputAtRelease=\(IsSecureEventInputEnabled()) tapEnabled=\(tapEnabled)")
+        }
     }
 }
 
@@ -211,7 +227,8 @@ func eventTapCallback(proxy: CGEventTapProxy, type: CGEventType, event: CGEvent,
         if code == 53 { // Escape
             guard holding else { return Unmanaged.passUnretained(event) }
             capturedKeys.insert(code)
-            sendEvent("esc")
+            capturedKeyDowns += 1
+            sendKeyboardEvent("esc")
             return nil
         }
         // The trigger owns the keyboard for the whole hold. Start it from
@@ -224,12 +241,13 @@ func eventTapCallback(proxy: CGEventTapProxy, type: CGEventType, event: CGEvent,
         // switcher does not use, such as Command+W or Command+R, must not
         // reach the app underneath and close a tab or reload a page.
         capturedKeys.insert(code)
+        capturedKeyDowns += 1
         let shortcut = resolveShortcut(event)
         switchLog.notice("shortcut_key hold=\(holdID) outcome=\(shortcut.outcome, privacy: .public)")
         guard let ch = shortcut.letter else { return nil }
         var shift = ""
         if rightShift { shift = "right" } else if leftShift { shift = "left" }
-        sendEvent("letter", [
+        sendKeyboardEvent("letter", [
             "letter": ch,
             "holdID": holdID,
             "option": event.flags.contains(.maskAlternate),
