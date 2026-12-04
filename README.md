@@ -22,7 +22,7 @@ A keyboard-driven app switcher built with [NSGo](https://nsgo.dev/), inspired by
 | Windows, x86-64 | Right Alt (AltGr) | `.exe` installer from GitHub Releases |
 | Ubuntu 24.04, x86-64 | Right Alt (AltGr) | `.deb` from GitHub Releases. Select **Ubuntu on Xorg** at login |
 
-Windows and Ubuntu switch between apps with open windows. The Ubuntu build requires an Xorg session and GTK 4.14 or later.
+Windows and Ubuntu switch between apps with open windows. The same amd64 package supports Ubuntu 22.04 and 24.04 LTS in an Xorg session.
 
 ## Using the switcher
 

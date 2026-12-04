@@ -35,7 +35,7 @@
 两个版本面向 x86-64，支持切换已有窗口的应用，并可以在设置中分配字母。三个平台的安装包均可从 [GitHub Releases](https://github.com/zhuhaoxlj/rcmd-nsgo/releases/latest) 下载。
 
 - **Windows**：运行下载的 `*-windows-x64-setup.exe` 安装。按住空格右侧的 Alt（AltGr），按字母后松开切换。需要为当前应用分配字母时，按住触发键再按左 Alt 加字母。
-- **Ubuntu**：在登录界面选择「Ubuntu on Xorg」，然后在下载目录运行 `sudo apt install ./rcmd-nsgo-*-linux-x64.deb`。按住空格右侧的 Alt（AltGr），按字母后松开切换。Ubuntu 24.04 的 GTK 4 依赖由 APT 安装，Wayland 会话暂未支持。
+- **Ubuntu**：同一个 amd64 安装包支持 Ubuntu 22.04 和 24.04 LTS。请在登录界面选择「Ubuntu on Xorg」，然后在下载目录运行 `sudo apt install ./rcmd-nsgo-*-linux-x64.deb`。APT 会安装发行版自带的 GTK 4。按住空格右侧的 Alt（AltGr），按字母后松开切换。
 
 使用 `make windows` 和 `make ubuntu` 生成安装包及 SHA-256 校验文件，输出到 `dist/releases/`。Windows 打包需要 `makensis`，Ubuntu 打包需要 `dpkg-deb` 或可运行 Debian 容器的 Docker。
 

@@ -22,7 +22,7 @@
 | Windows（x86-64） | 右 Alt（AltGr） | GitHub Releases から `.exe` インストーラーを取得 |
 | Ubuntu 24.04（x86-64） | 右 Alt（AltGr） | GitHub Releases から `.deb` を取得し、ログイン時に **Ubuntu on Xorg** を選択 |
 
-Windows と Ubuntu では、ウィンドウを開いているアプリを切り替えられます。Ubuntu 版には Xorg セッションと GTK 4.14 以降が必要です。
+Windows と Ubuntu では、ウィンドウを開いているアプリを切り替えられます。同じ amd64 パッケージが Ubuntu 22.04 と 24.04 LTS の Xorg セッションに対応します。
 
 ## 使い方
 

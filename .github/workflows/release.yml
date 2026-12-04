@@ -142,8 +142,33 @@ jobs:
             dist/releases/*.exe
             dist/releases/*.exe.sha256
 
+  ubuntu-install:
+    needs: desktop
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        ubuntu: ['22.04', '24.04']
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-desktop
+          path: packages
+      - name: Install and test the package under X11
+        run: |
+          docker run --rm -v "$PWD/packages:/packages:ro" \
+            -v "$PWD/scripts/test-ubuntu.sh:/test-ubuntu.sh:ro" \
+            ubuntu:${{ matrix.ubuntu }} sh -ec '
+              export DEBIAN_FRONTEND=noninteractive
+              apt-get update
+              apt-get install -y --no-install-recommends /packages/*.deb \
+                xvfb xauth x11-utils xdotool openbox xterm
+              dpkg-query -W libgtk-4-1 rcmd-nsgo
+              xvfb-run -a sh /test-ubuntu.sh
+            '
+
   release:
-    needs: [build, desktop]
+    needs: [build, desktop, ubuntu-install]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     permissions:
@@ -180,7 +205,7 @@ jobs:
           fi
           if ! gh release view "$tag" >/dev/null 2>&1; then
             gh release create "$tag" --draft --verify-tag --title "$tag" --generate-notes \
-              --notes 'macOS (Apple Silicon): DMG · Windows (x86-64): EXE · Ubuntu (x86-64, Xorg): DEB. SHA-256 checksums are included.'
+              --notes 'macOS (Apple Silicon): DMG · Windows (x86-64): EXE · Ubuntu 22.04 and 24.04 LTS (x86-64, Xorg): DEB. SHA-256 checksums are included.'
           fi
           gh release upload "$tag" assets/* --clobber
           gh release edit "$tag" --draft=false

@@ -22,7 +22,7 @@
 | Windows（x86-64） | 右 Alt（AltGr） | 從 GitHub Releases 下載 `.exe` 安裝程式 |
 | Ubuntu 24.04（x86-64） | 右 Alt（AltGr） | 從 GitHub Releases 下載 `.deb`，登入時選擇 **Ubuntu on Xorg** |
 
-Windows 和 Ubuntu 可切換已有開啟視窗的應用程式。Ubuntu 版需要 Xorg 工作階段和 GTK 4.14 以上版本。
+Windows 和 Ubuntu 可切換已有開啟視窗的應用程式。同一個 amd64 安裝套件支援 Ubuntu 22.04 和 24.04 LTS 的 Xorg 工作階段。
 
 ## 使用方式
 

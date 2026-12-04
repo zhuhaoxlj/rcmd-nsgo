@@ -21,7 +21,7 @@ Architecture: amd64
 Section: utils
 Priority: optional
 Maintainer: rcmd-nsgo maintainers (github.com/zhuhaoxlj/rcmd-nsgo)
-Depends: libgtk-4-1 (>= 4.14)
+Depends: libgtk-4-1 (>= 4.6)
 Homepage: https://github.com/zhuhaoxlj/rcmd-nsgo
 Description: Keyboard-driven application switcher for Xorg
  Hold Right Alt (AltGr), choose an application's letter, then release to switch.

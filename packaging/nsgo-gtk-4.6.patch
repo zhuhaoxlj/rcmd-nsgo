@@ -1,0 +1,447 @@
+diff --git a/internal/platform/linux/gtk.go b/internal/platform/linux/gtk.go
+--- a/internal/platform/linux/gtk.go
++++ b/internal/platform/linux/gtk.go
+@@ -72,7 +72,7 @@
+ 		func() {
+ 			defer func() {
+ 				if r := recover(); r != nil {
+-					libsErr = fmt.Errorf("GTK 4.14, Pango and Cairo are required: %v", r)
++					libsErr = fmt.Errorf("GTK 4.6, Pango and Cairo are required: %v", r)
+ 				}
+ 			}()
+ 			bind()
+@@ -200,6 +200,16 @@
+ 	gtkAlertDialogSetDefaultButton         func(uintptr, int32)
+ 	gtkAlertDialogChoose                   func(uintptr, uintptr, uintptr, uintptr, uintptr)
+ 	gtkAlertDialogChooseFinish             func(uintptr, uintptr, uintptr) int32
++	gtkDialogNew                           func() uintptr
++	gtkDialogAddButton                     func(uintptr, *byte, int32) uintptr
++	gtkDialogGetContentArea                func(uintptr) uintptr
++	gtkDialogSetDefaultResponse            func(uintptr, int32)
++	gtkLabelSetMaxWidthChars               func(uintptr, int32)
++	gtkWindowSetModal                     func(uintptr, int32)
++	gtkWindowSetTransientFor              func(uintptr, uintptr)
+ 	gtkPopoverMenuBarNewFromModel          func(uintptr) uintptr
+ 	gtkWindowGetDefaultSize                func(uintptr, *int32, *int32)
+ 
+@@ -539,17 +549,34 @@
+ 	purego.RegisterLibFunc(&gtkEventControllerSetPropagationPhase, gtkLib, "gtk_event_controller_set_propagation_phase")
+ 	purego.RegisterLibFunc(&gtkEventControllerGetCurrentEventState, gtkLib, "gtk_event_controller_get_current_event_state")
+ 	purego.RegisterLibFunc(&gtkCssProviderNew, gtkLib, "gtk_css_provider_new")
+-	purego.RegisterLibFunc(&gtkCssProviderLoadFromString, gtkLib, "gtk_css_provider_load_from_string")
++	if addr, err := purego.Dlsym(gtkLib, "gtk_css_provider_load_from_string"); err == nil {
++		purego.RegisterFunc(&gtkCssProviderLoadFromString, addr)
++	} else {
++		var loadFromData func(uintptr, *byte, int)
++		purego.RegisterLibFunc(&loadFromData, gtkLib, "gtk_css_provider_load_from_data")
++		gtkCssProviderLoadFromString = func(provider uintptr, data *byte) { loadFromData(provider, data, -1) }
++	}
+ 	purego.RegisterLibFunc(&gtkStyleContextAddProvider, gtkLib, "gtk_style_context_add_provider")
+ 	purego.RegisterLibFunc(&gtkSettingsGetDefault, gtkLib, "gtk_settings_get_default")
+-	purego.RegisterLibFunc(&gtkAlertDialogNew, gtkLib, "gtk_alert_dialog_new")
+-	purego.RegisterLibFunc(&gtkAlertDialogSetMessage, gtkLib, "gtk_alert_dialog_set_message")
+-	purego.RegisterLibFunc(&gtkAlertDialogSetDetail, gtkLib, "gtk_alert_dialog_set_detail")
+-	purego.RegisterLibFunc(&gtkAlertDialogSetButtons, gtkLib, "gtk_alert_dialog_set_buttons")
+-	purego.RegisterLibFunc(&gtkAlertDialogSetCancelButton, gtkLib, "gtk_alert_dialog_set_cancel_button")
+-	purego.RegisterLibFunc(&gtkAlertDialogSetDefaultButton, gtkLib, "gtk_alert_dialog_set_default_button")
+-	purego.RegisterLibFunc(&gtkAlertDialogChoose, gtkLib, "gtk_alert_dialog_choose")
+-	purego.RegisterLibFunc(&gtkAlertDialogChooseFinish, gtkLib, "gtk_alert_dialog_choose_finish")
++	if addr, err := purego.Dlsym(gtkLib, "gtk_alert_dialog_new"); err == nil {
++		purego.RegisterFunc(&gtkAlertDialogNew, addr)
++		purego.RegisterLibFunc(&gtkAlertDialogSetMessage, gtkLib, "gtk_alert_dialog_set_message")
++		purego.RegisterLibFunc(&gtkAlertDialogSetDetail, gtkLib, "gtk_alert_dialog_set_detail")
++		purego.RegisterLibFunc(&gtkAlertDialogSetButtons, gtkLib, "gtk_alert_dialog_set_buttons")
++		purego.RegisterLibFunc(&gtkAlertDialogSetCancelButton, gtkLib, "gtk_alert_dialog_set_cancel_button")
++		purego.RegisterLibFunc(&gtkAlertDialogSetDefaultButton, gtkLib, "gtk_alert_dialog_set_default_button")
++		purego.RegisterLibFunc(&gtkAlertDialogChoose, gtkLib, "gtk_alert_dialog_choose")
++		purego.RegisterLibFunc(&gtkAlertDialogChooseFinish, gtkLib, "gtk_alert_dialog_choose_finish")
++	} else {
++		purego.RegisterLibFunc(&gtkDialogNew, gtkLib, "gtk_dialog_new")
++		purego.RegisterLibFunc(&gtkDialogAddButton, gtkLib, "gtk_dialog_add_button")
++		purego.RegisterLibFunc(&gtkDialogGetContentArea, gtkLib, "gtk_dialog_get_content_area")
++		purego.RegisterLibFunc(&gtkDialogSetDefaultResponse, gtkLib, "gtk_dialog_set_default_response")
++		purego.RegisterLibFunc(&gtkLabelSetMaxWidthChars, gtkLib, "gtk_label_set_max_width_chars")
++		purego.RegisterLibFunc(&gtkWindowSetModal, gtkLib, "gtk_window_set_modal")
++		purego.RegisterLibFunc(&gtkWindowSetTransientFor, gtkLib, "gtk_window_set_transient_for")
++	}
+ 	purego.RegisterLibFunc(&gtkPopoverMenuBarNewFromModel, gtkLib, "gtk_popover_menu_bar_new_from_model")
+ 	purego.RegisterLibFunc(&gtkGestureGetDevice, gtkLib, "gtk_gesture_get_device")
+ 
+@@ -560,9 +587,19 @@
+ 	purego.RegisterLibFunc(&gdkClipboardSetText, gtkLib, "gdk_clipboard_set_text")
+ 	purego.RegisterLibFunc(&gdkClipboardReadTextAsync, gtkLib, "gdk_clipboard_read_text_async")
+ 	purego.RegisterLibFunc(&gdkClipboardReadTextFinish, gtkLib, "gdk_clipboard_read_text_finish")
+-	purego.RegisterLibFunc(&gdkSurfaceGetScale, gtkLib, "gdk_surface_get_scale")
++	if addr, err := purego.Dlsym(gtkLib, "gdk_surface_get_scale"); err == nil {
++		purego.RegisterFunc(&gdkSurfaceGetScale, addr)
++	} else {
++		var getScaleFactor func(uintptr) int32
++		purego.RegisterLibFunc(&getScaleFactor, gtkLib, "gdk_surface_get_scale_factor")
++		gdkSurfaceGetScale = func(surface uintptr) float64 { return float64(getScaleFactor(surface)) }
++	}
+ 	purego.RegisterLibFunc(&gdkMonitorGetGeometry, gtkLib, "gdk_monitor_get_geometry")
+ 	purego.RegisterLibFunc(&gdkMonitorGetScaleFactor, gtkLib, "gdk_monitor_get_scale_factor")
+ 	purego.RegisterLibFunc(&gdkMonitorGetConnector, gtkLib, "gdk_monitor_get_connector")
+ 	if _, err := purego.Dlsym(gtkLib, "gdk_monitor_get_scale"); err == nil {
+ 		purego.RegisterLibFunc(&gdkMonitorGetScale, gtkLib, "gdk_monitor_get_scale")
+diff --git a/internal/platform/linux/entry.go b/internal/platform/linux/entry.go
+--- a/internal/platform/linux/entry.go
++++ b/internal/platform/linux/entry.go
+@@ -35,7 +35,11 @@
+ 	a := w.alerts[0]
+ 	w.alerts = w.alerts[1:]
+ 	w.alerting, w.alertingID, w.alertShown = true, a.ID, a
++	if gtkAlertDialogNew == nil {
++		w.showLegacyAlert(a)
++		return
++	}
+ 	// The constructor formats its message: a NULL format crashes GTK.
+ 	dialog := gtkAlertDialogNew(cstr(""))
+ 	if a.Title != "" {
+@@ -66,6 +70,43 @@
+ 	gtkAlertDialogChoose(dialog, w.toplevel(), 0, cbAlertChosen, w.handle)
+ }
+ 
++func (w *window) showLegacyAlert(a driver.AlertConfig) {
++	dialog := gtkDialogNew()
++	gtkWindowSetTitle(dialog, cstr(a.Title))
++	gtkWindowSetTransientFor(dialog, w.toplevel())
++	gtkWindowSetModal(dialog, 1)
++	if a.Message != "" {
++		label := gtkLabelNew(cstr(a.Message))
++		gtkLabelSetWrap(label, 1)
++		gtkLabelSetMaxWidthChars(label, 50)
++		gtkBoxAppend(gtkDialogGetContentArea(dialog), label)
++	}
++	def := 0
++	for i, action := range a.Actions {
++		gtkDialogAddButton(dialog, cstr(action.Label), int32(i))
++		if action.Role == driver.AlertDefault {
++			def = i
++		}
++	}
++	if len(a.Actions) == 0 {
++		gtkDialogAddButton(dialog, cstr("OK"), 0)
++	}
++	gtkDialogSetDefaultResponse(dialog, int32(def))
++	gSignalConnect(dialog, "response", cbLegacyAlertResponse, w.handle)
++	gtkWindowPresent(dialog)
++}
++
++func legacyAlertResponse(dialog uintptr, response int32, data uintptr) {
++	w := windowOf(data)
++	gtkWindowDestroy(dialog)
++	if w == nil {
++		return
++	}
++	index := int(response)
++	if response < 0 {
++		index = -1
++		for i, action := range w.alertShown.Actions {
++			if action.Role == driver.AlertCancel {
++				index = i
++				break
++			}
++		}
++	}
++	w.finishAlert(index)
++}
++
+ func alertChosenCallback(dialog uintptr, result uintptr, data uintptr) {
+ 	w := windowOf(data)
+ 	if w == nil {
+@@ -74,6 +115,10 @@
+ 	}
+ 	index := int(gtkAlertDialogChooseFinish(dialog, result, 0))
+ 	gObjectUnref(dialog)
++	w.finishAlert(index)
++}
++
++func (w *window) finishAlert(index int) {
+ 	if !w.closing {
+ 		w.engine.Dispatch(driver.Event{Kind: driver.EventAlert, Count: w.alertingID, Index: index})
+ 	}
+diff --git a/internal/platform/linux/callback.go b/internal/platform/linux/callback.go
+--- a/internal/platform/linux/callback.go
++++ b/internal/platform/linux/callback.go
+@@ -36,7 +36,8 @@
+ 	cbEntryChanged  uintptr
+ 	cbEntryActivate uintptr
+ 	cbEntryFocus    uintptr
+ 	cbAlertChosen   uintptr
++	cbLegacyAlertResponse uintptr
+ 
+@@ -116,7 +117,10 @@
+ 	cbEntryActivate = newCallback(entryActivateCallback)
+ 	cbEntryFocus = newCallback(entryFocusCallback)
+ 	cbAlertChosen = newCallback(alertChosenCallback)
++	cbLegacyAlertResponse = newCallback(legacyAlertResponse)
+ 
+ 	cbWebLoadChanged = newCallback(webLoadChangedCallback)
+ 	cbWebLoadFailed = newCallback(webLoadFailedCallback)
+diff --git a/internal/platform/linux/native.go b/internal/platform/linux/native.go
+--- a/internal/platform/linux/native.go
++++ b/internal/platform/linux/native.go
+@@ -222,7 +222,17 @@
+ 	gtk(&gdkPaintableGetIntrinsicHeight, "gdk_paintable_get_intrinsic_height")
+ 	gtk(&gtkPictureNew, "gtk_picture_new")
+ 	gtk(&gtkPictureSetPaintable, "gtk_picture_set_paintable")
+-	gtk(&gtkPictureSetContentFit, "gtk_picture_set_content_fit")
++	if !bindOptionalGTK(&gtkPictureSetContentFit, "gtk_picture_set_content_fit") {
++		var keepAspectRatio func(uintptr, int32)
++		gtk(&keepAspectRatio, "gtk_picture_set_keep_aspect_ratio")
++		gtkPictureSetContentFit = func(picture uintptr, fit int32) {
++			keep := int32(1)
++			if fit == gtkContentFitFill {
++				keep = 0
++			}
++			keepAspectRatio(picture, keep)
++		}
++	}
+ 	gtk(&gtkPictureSetCanShrink, "gtk_picture_set_can_shrink")
+ 	gtk(&gtkVideoNew, "gtk_video_new")
+ 	gtk(&gtkVideoSetAutoplay, "gtk_video_set_autoplay")
+diff --git a/internal/platform/linux/filedrop.go b/internal/platform/linux/filedrop.go
+--- a/internal/platform/linux/filedrop.go
++++ b/internal/platform/linux/filedrop.go
+@@ -235,7 +235,7 @@
+ 	gtk(&gtkWidgetRemoveController, "gtk_widget_remove_controller")
+ 	gtk(&gdkFileListGetType, "gdk_file_list_get_type")
+ 	gtk(&gdkFileListGetFiles, "gdk_file_list_get_files")
+-	gtk(&gdkFileListNewFromArray, "gdk_file_list_new_from_array")
++	bindOptionalGTK(&gdkFileListNewFromArray, "gdk_file_list_new_from_array")
+ 	purego.RegisterLibFunc(&gValueGetBoxed, gobjectLib, "g_value_get_boxed")
+ 	purego.RegisterLibFunc(&gValueInit, gobjectLib, "g_value_init")
+ 	purego.RegisterLibFunc(&gValueTakeBoxed, gobjectLib, "g_value_take_boxed")
+diff --git a/internal/platform/linux/access.go b/internal/platform/linux/access.go
+--- a/internal/platform/linux/access.go
++++ b/internal/platform/linux/access.go
+@@ -82,9 +82,9 @@
+ 	purego.RegisterLibFunc(&gtkAccessibleUpdateStateValue, gtkLib, "gtk_accessible_update_state_value")
+ 	purego.RegisterLibFunc(&gtkAccessibleResetProperty, gtkLib, "gtk_accessible_reset_property")
+ 	purego.RegisterLibFunc(&gtkAccessibleResetState, gtkLib, "gtk_accessible_reset_state")
+-	purego.RegisterLibFunc(&gtkAccessibleAnnounce, gtkLib, "gtk_accessible_announce")
++	bindOptionalGTK(&gtkAccessibleAnnounce, "gtk_accessible_announce")
+ 	purego.RegisterLibFunc(&gtkLabelGetType, gtkLib, "gtk_label_get_type")
+-	purego.RegisterLibFunc(&gtkAccessibleRangeGetType, gtkLib, "gtk_accessible_range_get_type")
++	bindOptionalGTK(&gtkAccessibleRangeGetType, "gtk_accessible_range_get_type")
+ 	purego.RegisterLibFunc(&gTypeAddInterfaceStatic, gobjectLib, "g_type_add_interface_static")
+ }
+@@ -362,7 +362,7 @@
+ 
+ // announce has assistive technology read text.
+ func (w *window) announce(text string, urgent bool) {
+-	if text == "" || w.surface == 0 {
++	if text == "" || w.surface == 0 || gtkAccessibleAnnounce == nil {
+ 		return
+ 	}
+ 	priority := int32(1) // medium
+diff --git a/internal/platform/linux/widget.go b/internal/platform/linux/widget.go
+--- a/internal/platform/linux/widget.go
++++ b/internal/platform/linux/widget.go
+@@ -130,9 +130,11 @@
+ 		}
+ 		// Range roles expose their value to AT-SPI only on widgets that
+ 		// are GtkAccessibleRange; its one method keeps its default.
+-		var info gInterfaceInfo
+-		gTypeAddInterfaceStatic(viewType, gtkAccessibleRangeGetType(), &info)
++		if gtkAccessibleRangeGetType != nil {
++			var info gInterfaceInfo
++			gTypeAddInterfaceStatic(viewType, gtkAccessibleRangeGetType(), &info)
++		}
+ 	})
+ 	return viewTypeErr
+ }
+diff --git a/internal/platform/linux/decor.go b/internal/platform/linux/decor.go
+--- a/internal/platform/linux/decor.go
++++ b/internal/platform/linux/decor.go
+@@ -67,21 +67,23 @@
+ 	gtk(&gtkSnapshotAppendRadial, "gtk_snapshot_append_radial_gradient")
+ 	gtk(&gtkSnapshotAppendConic, "gtk_snapshot_append_conic_gradient")
+ 	gtk(&gtkSnapshotPushColorMatrix, "gtk_snapshot_push_color_matrix")
+-	gtk(&gtkSnapshotPushMask, "gtk_snapshot_push_mask")
+-	gtk(&gtkSnapshotPushFill, "gtk_snapshot_push_fill")
+-	gtk(&gtkSnapshotAppendFill, "gtk_snapshot_append_fill")
+-	gtk(&gtkSnapshotAppendStroke, "gtk_snapshot_append_stroke")
+-	gtk(&gskPathBuilderNew, "gsk_path_builder_new")
+-	gtk(&gskPathBuilderMoveTo, "gsk_path_builder_move_to")
+-	gtk(&gskPathBuilderLineTo, "gsk_path_builder_line_to")
+-	gtk(&gskPathBuilderCubicTo, "gsk_path_builder_cubic_to")
+-	gtk(&gskPathBuilderClose, "gsk_path_builder_close")
+-	gtk(&gskPathBuilderFreeToPath, "gsk_path_builder_free_to_path")
+-	gtk(&gskPathUnref, "gsk_path_unref")
+-	gtk(&gskStrokeNew, "gsk_stroke_new")
+-	gtk(&gskStrokeSetDash, "gsk_stroke_set_dash")
+-	gtk(&gskStrokeSetLineCap, "gsk_stroke_set_line_cap")
+-	gtk(&gskStrokeFree, "gsk_stroke_free")
++	bindOptionalGTK(&gtkSnapshotPushMask, "gtk_snapshot_push_mask")
++	if bindOptionalGTK(&gskPathBuilderNew, "gsk_path_builder_new") {
++		gtk(&gtkSnapshotPushFill, "gtk_snapshot_push_fill")
++		gtk(&gtkSnapshotAppendFill, "gtk_snapshot_append_fill")
++		gtk(&gtkSnapshotAppendStroke, "gtk_snapshot_append_stroke")
++		gtk(&gskPathBuilderMoveTo, "gsk_path_builder_move_to")
++		gtk(&gskPathBuilderLineTo, "gsk_path_builder_line_to")
++		gtk(&gskPathBuilderCubicTo, "gsk_path_builder_cubic_to")
++		gtk(&gskPathBuilderClose, "gsk_path_builder_close")
++		gtk(&gskPathBuilderFreeToPath, "gsk_path_builder_free_to_path")
++		gtk(&gskPathUnref, "gsk_path_unref")
++		gtk(&gskStrokeNew, "gsk_stroke_new")
++		gtk(&gskStrokeSetDash, "gsk_stroke_set_dash")
++		gtk(&gskStrokeSetLineCap, "gsk_stroke_set_line_cap")
++		gtk(&gskStrokeFree, "gsk_stroke_free")
++	}
+ 	gtk(&gskTransformMatrix, "gsk_transform_matrix")
+ 	gtk(&gskTransformRotate, "gsk_transform_rotate")
+ 	gtk(&gskTransformSkew, "gsk_transform_skew")
+@@ -165,7 +167,8 @@
+ 
+ func newShape(s *driver.ViewStyle, w, h float32) shape {
+ 	radii := s.Radii(driver.Size{Width: driver.Points(w), Height: driver.Points(h)})
+-	return shape{w: w, h: h, radii: radii, continuous: s.ContinuousCorners && s.Rounded(),
++	return shape{w: w, h: h, radii: radii,
++		continuous: gskPathBuilderNew != nil && s.ContinuousCorners && s.Rounded(),
+ 		rect: cornersRect(0, 0, w, h, radii)}
+ }
+@@ -212,6 +215,11 @@
+ // fillRim paints c inside the box inset by d, under its border.
+ func (sh *shape) fillRim(snap uintptr, c driver.Color, d driver.Points) {
++	if gskPathBuilderNew == nil {
++		r := cornersRect(float32(d), float32(d), sh.w-2*float32(d), sh.h-2*float32(d), sh.radii.Inset(d))
++		fillRounded(snap, &r, c)
++		return
++	}
+ 	p := sh.path(float32(d))
+ 	color := rgba(c)
+ 	gtkSnapshotAppendFill(snap, p, fillWinding, &color)
+@@ -221,6 +229,15 @@
+ // stroke draws a line of width in c along the box inset by inset, dashed
+ // as style says.
+ func (sh *shape) stroke(snap uintptr, inset, width driver.Points, c driver.Color, style driver.BorderStyle) {
++	if gskStrokeNew == nil {
++		edge := inset - width/2
++		d := float32(edge)
++		r := cornersRect(d, d, sh.w-2*d, sh.h-2*d, sh.radii.Inset(edge))
++		b, color := float32(width), rgba(c)
++		gtkSnapshotAppendBorder(snap, &r, &[4]float32{b, b, b, b}, &[4]gdkRGBA{color, color, color, color})
++		return
++	}
+ 	p := sh.path(float32(inset))
+ 	stroke := gskStrokeNew(float32(width))
+ 	if on, off, round, ok := style.Dashes(width); ok {
+diff --git a/internal/platform/linux/paint.go b/internal/platform/linux/paint.go
+--- a/internal/platform/linux/paint.go
++++ b/internal/platform/linux/paint.go
+@@ -51,7 +51,7 @@
+ 		e = &driver.Effects{}
+ 	}
+ 	pops += pushFilters(snap, e.Filters)
+-	if e.Mask != nil {
++	if e.Mask != nil && gtkSnapshotPushMask != nil {
+ 		gtkSnapshotPushMask(snap, maskAlpha)
+ 		appendGradient(snap, e.Mask, width, height)
+ 		gtkSnapshotPop(snap)
+diff --git a/internal/platform/linux/gtk.go b/internal/platform/linux/gtk.go
+--- a/internal/platform/linux/gtk.go
++++ b/internal/platform/linux/gtk.go
+@@ -83,6 +83,16 @@
+ 	return libsErr
+ }
+ 
++// bindOptionalGTK leaves fn unset on versions of GTK without name.
++func bindOptionalGTK(fn any, name string) bool {
++	addr, err := purego.Dlsym(gtkLib, name)
++	if err != nil {
++		return false
++	}
++	purego.RegisterFunc(fn, addr)
++	return true
++}
++
+ // The bound functions. Their types are the C signatures purego converts
+ // Go values to, so pointer arguments are uintptr and C strings are *byte.
+diff --git a/internal/platform/linux/system.go b/internal/platform/linux/system.go
+--- a/internal/platform/linux/system.go
++++ b/internal/platform/linux/system.go
+@@ -87,38 +87,45 @@
+ 	gtk(&gtkGetMinorVersion, "gtk_get_minor_version")
+ 	gtk(&gdkTextureNewFromBytes, "gdk_texture_new_from_bytes")
+ 	gtk(&gdkClipboardSetTexture, "gdk_clipboard_set_texture")
+-	gtk(&gtkURILauncherNew, "gtk_uri_launcher_new")
+-	gtk(&gtkURILauncherLaunch, "gtk_uri_launcher_launch")
+-	gtk(&gtkURILauncherLaunchFinish, "gtk_uri_launcher_launch_finish")
+-	gtk(&gtkFileLauncherNew, "gtk_file_launcher_new")
+-	gtk(&gtkFileLauncherLaunch, "gtk_file_launcher_launch")
+-	gtk(&gtkFileLauncherLaunchFinish, "gtk_file_launcher_launch_finish")
+-	gtk(&gtkFileLauncherOpenContainingFolder, "gtk_file_launcher_open_containing_folder")
+-	gtk(&gtkFileLauncherOpenContainingFolderFinish, "gtk_file_launcher_open_containing_folder_finish")
++	if !bindOptionalGTK(&gtkURILauncherNew, "gtk_uri_launcher_new") {
++		gtkURILauncherNew = func(*byte) uintptr { return 0 }
++	} else {
++		gtk(&gtkURILauncherLaunch, "gtk_uri_launcher_launch")
++		gtk(&gtkURILauncherLaunchFinish, "gtk_uri_launcher_launch_finish")
++	}
++	if !bindOptionalGTK(&gtkFileLauncherNew, "gtk_file_launcher_new") {
++		gtkFileLauncherNew = func(uintptr) uintptr { return 0 }
++	} else {
++		gtk(&gtkFileLauncherLaunch, "gtk_file_launcher_launch")
++		gtk(&gtkFileLauncherLaunchFinish, "gtk_file_launcher_launch_finish")
++		gtk(&gtkFileLauncherOpenContainingFolder, "gtk_file_launcher_open_containing_folder")
++		gtk(&gtkFileLauncherOpenContainingFolderFinish, "gtk_file_launcher_open_containing_folder_finish")
++	}
+ 	purego.RegisterLibFunc(&gFileTrash, gioLib, "g_file_trash")
+ 	purego.RegisterLibFunc(&gIOErrorQuark, gioLib, "g_io_error_quark")
+-	gtk(&gtkFileDialogNew, "gtk_file_dialog_new")
+-	gtk(&gtkFileDialogSetModal, "gtk_file_dialog_set_modal")
+-	gtk(&gtkFileDialogSetTitle, "gtk_file_dialog_set_title")
+-	gtk(&gtkFileDialogSetAcceptLabel, "gtk_file_dialog_set_accept_label")
+-	gtk(&gtkFileDialogSetInitialFolder, "gtk_file_dialog_set_initial_folder")
+-	gtk(&gtkFileDialogSetDefaultFilter, "gtk_file_dialog_set_default_filter")
+-	gtk(&gtkFileDialogOpen, "gtk_file_dialog_open")
+-	gtk(&gtkFileDialogOpenFinish, "gtk_file_dialog_open_finish")
+-	gtk(&gtkFileDialogOpenMultiple, "gtk_file_dialog_open_multiple")
+-	gtk(&gtkFileDialogOpenMultipleFinsh, "gtk_file_dialog_open_multiple_finish")
+-	gtk(&gtkFileDialogSelectFolder, "gtk_file_dialog_select_folder")
+-	gtk(&gtkFileDialogSelectFolderFinish, "gtk_file_dialog_select_folder_finish")
+-	gtk(&gtkFileDialogSelectMultipleFolders, "gtk_file_dialog_select_multiple_folders")
+-	gtk(&gtkFileDialogSelectMultipleFoldersFinish, "gtk_file_dialog_select_multiple_folders_finish")
++	if !bindOptionalGTK(&gtkFileDialogNew, "gtk_file_dialog_new") {
++		gtkFileDialogNew = func() uintptr { return 0 }
++	} else {
++		gtk(&gtkFileDialogSetModal, "gtk_file_dialog_set_modal")
++		gtk(&gtkFileDialogSetTitle, "gtk_file_dialog_set_title")
++		gtk(&gtkFileDialogSetAcceptLabel, "gtk_file_dialog_set_accept_label")
++		gtk(&gtkFileDialogSetInitialFolder, "gtk_file_dialog_set_initial_folder")
++		gtk(&gtkFileDialogSetDefaultFilter, "gtk_file_dialog_set_default_filter")
++		gtk(&gtkFileDialogOpen, "gtk_file_dialog_open")
++		gtk(&gtkFileDialogOpenFinish, "gtk_file_dialog_open_finish")
++		gtk(&gtkFileDialogOpenMultiple, "gtk_file_dialog_open_multiple")
++		gtk(&gtkFileDialogOpenMultipleFinsh, "gtk_file_dialog_open_multiple_finish")
++		gtk(&gtkFileDialogSelectFolder, "gtk_file_dialog_select_folder")
++		gtk(&gtkFileDialogSelectFolderFinish, "gtk_file_dialog_select_folder_finish")
++		gtk(&gtkFileDialogSelectMultipleFolders, "gtk_file_dialog_select_multiple_folders")
++		gtk(&gtkFileDialogSelectMultipleFoldersFinish, "gtk_file_dialog_select_multiple_folders_finish")
++		gtk(&gtkFileDialogSetInitialName, "gtk_file_dialog_set_initial_name")
++		gtk(&gtkFileDialogSave, "gtk_file_dialog_save")
++		gtk(&gtkFileDialogSaveFinish, "gtk_file_dialog_save_finish")
++		gtk(&gtkDialogErrorQuark, "gtk_dialog_error_quark")
++	}
+ 	gtk(&gtkFileFilterNew, "gtk_file_filter_new")
+ 	gtk(&gtkFileFilterSetName, "gtk_file_filter_set_name")
+ 	gtk(&gtkFileFilterAddSuffix, "gtk_file_filter_add_suffix")
+ 	gtk(&gtkFileFilterAddMIMEType, "gtk_file_filter_add_mime_type")
+-	gtk(&gtkFileDialogSetInitialName, "gtk_file_dialog_set_initial_name")
+-	gtk(&gtkFileDialogSave, "gtk_file_dialog_save")
+-	gtk(&gtkFileDialogSaveFinish, "gtk_file_dialog_save_finish")
+-	gtk(&gtkDialogErrorQuark, "gtk_dialog_error_quark")
+ 	gtk(&gtkPopoverMenuNewFromModel, "gtk_popover_menu_new_from_model")
+ 	gtk(&gtkPopoverSetPointingTo, "gtk_popover_set_pointing_to")
+ 	gtk(&gtkPopoverSetHasArrow, "gtk_popover_set_has_arrow")
+@@ -546,7 +553,7 @@
+ 	defer gErrorFree(gerr)
+ 	e := (*gError)(cPointer(gerr))
+ 	const cancelled, dismissed = 1, 2 // GTK_DIALOG_ERROR_*
+-	if e.domain == gtkDialogErrorQuark() && (e.code == cancelled || e.code == dismissed) {
++	if gtkDialogErrorQuark != nil && e.domain == gtkDialogErrorQuark() && (e.code == cancelled || e.code == dismissed) {
+ 		return nil
+ 	}
+ 	return errors.New(goString(e.message))

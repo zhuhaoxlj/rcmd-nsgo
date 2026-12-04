@@ -89,7 +89,7 @@ windows:
 	$(GO) tool nsgo build -target windows_x64 -version $(VERSION)
 
 ubuntu:
-	$(GO) tool nsgo build -target linux_x64 -installers=false -version $(VERSION)
+	sh scripts/build-ubuntu.sh "$(GO)" "$(VERSION)"
 	./scripts/package-ubuntu.sh "$(VERSION)"
 
 clean:
