@@ -14,6 +14,12 @@
 
 [데모 체험](https://zhuhaoxlj.github.io/rcmd-nsgo/) · [GitHub Releases](https://github.com/zhuhaoxlj/rcmd-nsgo/releases/latest)
 
+## 스크린샷
+
+![설정: 키 맵](site/screenshots/settings-shortcuts.png)
+
+![설정: 일반 옵션](site/screenshots/settings-general.png)
+
 ## 지원 플랫폼
 
 | 플랫폼 | 전환 키 | 설치 패키지 |

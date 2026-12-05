@@ -14,6 +14,12 @@
 
 本项目是独立实现，不包含 rcmd 的代码。行为与协议参考见 [docs/REVERSE-ENGINEERING.md](docs/REVERSE-ENGINEERING.md)。
 
+## 界面
+
+![设置：键位图谱](site/screenshots/settings-shortcuts.png)
+
+![设置：通用选项](site/screenshots/settings-general.png)
+
 ## 功能
 
 - 按住右 Command 显示应用切换面板（字母 + 应用图标 + 窗口数）。

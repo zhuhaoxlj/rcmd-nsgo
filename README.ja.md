@@ -14,6 +14,12 @@
 
 [操作できるデモ](https://zhuhaoxlj.github.io/rcmd-nsgo/) · [GitHub Releases](https://github.com/zhuhaoxlj/rcmd-nsgo/releases/latest)
 
+## スクリーンショット
+
+![設定：キーマップ](site/screenshots/settings-shortcuts.png)
+
+![設定：一般オプション](site/screenshots/settings-general.png)
+
 ## 対応プラットフォーム
 
 | プラットフォーム | トリガーキー | インストールパッケージ |

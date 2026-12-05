@@ -14,6 +14,12 @@ A keyboard-driven app switcher built with [NSGo](https://nsgo.dev/), inspired by
 
 [Try the interactive demo](https://zhuhaoxlj.github.io/rcmd-nsgo/) · [GitHub Releases](https://github.com/zhuhaoxlj/rcmd-nsgo/releases/latest)
 
+## Screenshots
+
+![Settings: the keyboard map](site/screenshots/settings-shortcuts.png)
+
+![Settings: general options](site/screenshots/settings-general.png)
+
 ## Platforms
 
 | Platform | Trigger | Package |

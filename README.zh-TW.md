@@ -14,6 +14,12 @@
 
 [試用互動展示](https://zhuhaoxlj.github.io/rcmd-nsgo/) · [GitHub Releases](https://github.com/zhuhaoxlj/rcmd-nsgo/releases/latest)
 
+## 介面
+
+![設定：鍵位圖譜](site/screenshots/settings-shortcuts.png)
+
+![設定：一般選項](site/screenshots/settings-general.png)
+
 ## 支援平台
 
 | 平台 | 觸發鍵 | 安裝套件 |
