@@ -233,6 +233,13 @@
     padding: 1px 7px; border-radius: 6px;
     background: var(--bg-soft); border: 1px solid var(--line);
   }
+  .hold-sep { color: var(--faint); }
+  .stage:fullscreen {
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    gap: 26px; padding: 32px 0; overflow: auto; background: var(--bg);
+  }
+  .stage:fullscreen .wrap { width: min(1180px, calc(100vw - 48px)); }
+  .stage:fullscreen .panel-wrap { margin-top: 0; }
 
   .panel {
     position: relative;
@@ -478,10 +485,12 @@
 <div class="stage">
   <div class="wrap stage-in">
     <button class="hold-pill" id="holdPill" type="button">
-      点一下开始演示 · 或按住 <kbd id="demoTrigger">触发键</kbd> 再按字母
+      <span id="holdAction">开始全屏演示</span>
+      <span class="hold-sep">·</span>
+      <span id="holdHint">按住 <kbd id="demoTrigger">触发键</kbd> 再按字母</span>
     </button>
     <div class="stage-meta">
-      <p class="stage-note">网页演示也可以直接点击应用。</p>
+      <p class="stage-note" id="demoNote">全屏演示会接管浏览器快捷键；也可以直接点击应用。</p>
       <button class="ghost-btn" id="blindBtn" type="button" aria-pressed="false">盲操模式</button>
     </div>
   </div>
@@ -665,15 +674,28 @@
   const blindBtn = document.getElementById("blindBtn");
   const panelHint = document.getElementById("panelHint");
   const stageEl  = document.querySelector(".stage");
+  const holdAction = document.getElementById("holdAction");
+  const holdHint = document.getElementById("holdHint");
+  const demoNote = document.getElementById("demoNote");
 
   const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
   const isMac = /mac|iphone|ipad/i.test(navigator.userAgentData?.platform || navigator.platform || navigator.userAgent);
+  const canLockKeyboard = !!(navigator.keyboard && navigator.keyboard.lock);
   const triggerCode = isMac ? "MetaRight" : "AltRight";
   const triggerLabel = isMac ? "右 ⌘" : "右 Alt";
   const releaseHint = `松开 ${triggerLabel} 切换`;
   document.getElementById("demoTrigger").textContent = triggerLabel;
   document.getElementById("assignmentHint").textContent = `${isMac ? "Option" : "左 Alt"} + 字母：把该字母分配给前台应用`;
   panelHint.textContent = `${releaseHint} · Esc 取消`;
+  demoNote.textContent = canLockKeyboard
+    ? (isMac
+      ? "全屏演示会接管 ⌘W、⌘R；也可以直接点击应用。"
+      : "全屏演示会接管浏览器快捷键；也可以直接点击应用。")
+    : (isMac
+      ? "Safari 不支持键盘捕获；直接点击应用即可。"
+      : "此浏览器不支持键盘捕获；直接点击应用即可。");
+  if (!canLockKeyboard) holdAction.textContent = "查看演示";
+  if (!canLockKeyboard) holdHint.textContent = "点击卡片切换";
 
   /* ── Tiles ────────────────────────────────────────────────────── */
   const tileByKey = new Map();
@@ -761,7 +783,7 @@
   }
 
   /* ── State ────────────────────────────────────────────────────── */
-  let held = false, blind = false, chosen = null;
+  let held = false, blind = false, chosen = null, demoMode = false;
 
   function clearTiles() {
     for (const { tile } of tileByKey.values()) { tile.dataset.on = "0"; tile.dataset.commit = "0"; }
@@ -808,14 +830,95 @@
     toastTimer = window.setTimeout(() => { toastEl.dataset.show = "0"; }, 1700);
   }
 
-  /* ── Input ────────────────────────────────────────────────────── */
-  window.addEventListener("keydown", (e) => {
-    if (e.key === "Escape" && held) {
-      clearTiles(); chosen = null; held = false;
-      showToast("已取消");
+  /* ── Fullscreen keyboard demo ─────────────────────────────────── */
+  // Browser shortcuts such as Cmd+W and Cmd+R cannot be cancelled by a
+  // normal page. Fullscreen plus the Keyboard Lock API lets the page take
+  // them; browsers without it fall back to clicking the cards.
+  function fullscreenElement() {
+    return document.fullscreenElement || document.webkitFullscreenElement || null;
+  }
+
+  function exitFullscreen() {
+    if (document.exitFullscreen) document.exitFullscreen().catch(() => {});
+    else if (document.webkitExitFullscreen) document.webkitExitFullscreen();
+  }
+
+  function setDemoState(on) {
+    demoMode = on;
+    holdAction.textContent = on ? "退出演示" : (canLockKeyboard ? "开始全屏演示" : "查看演示");
+  }
+
+  async function enterDemo() {
+    if (demoMode) { exitDemo(); return; }
+    if (!canLockKeyboard) {
+      pulse(0.78);
+      showToast("此浏览器不支持键盘捕获 · 直接点击应用即可");
       return;
     }
-    if (e.code === triggerCode) { e.preventDefault(); startHold(); return; }
+    let full = false;
+    try {
+      if (stageEl.requestFullscreen) { await stageEl.requestFullscreen(); full = !!fullscreenElement(); }
+      else if (stageEl.webkitRequestFullscreen) { stageEl.webkitRequestFullscreen(); full = true; }
+    } catch (_) {}
+
+    let locked = false;
+    try {
+      if (navigator.keyboard && navigator.keyboard.lock) {
+        await navigator.keyboard.lock();
+        locked = true;
+      }
+    } catch (_) {}
+
+    if (locked) {
+      setDemoState(true);
+      pulse(0.9);
+      showToast(`键盘已捕获 · 按住 ${triggerLabel} 再按字母，Esc 退出`);
+      return;
+    }
+    if (full) exitFullscreen();
+    pulse(0.72);
+    showToast(navigator.keyboard ? "无法捕获键盘 · 直接点击应用即可" : "此浏览器不支持键盘捕获 · 直接点击应用即可");
+  }
+
+  function exitDemo() {
+    if (navigator.keyboard && navigator.keyboard.unlock) navigator.keyboard.unlock();
+    if (fullscreenElement()) exitFullscreen();
+    setDemoState(false);
+    held = false; chosen = null;
+    clearTiles();
+  }
+
+  function syncFullscreen() {
+    if (!fullscreenElement() && demoMode) {
+      if (navigator.keyboard && navigator.keyboard.unlock) navigator.keyboard.unlock();
+      setDemoState(false);
+      held = false; chosen = null;
+      clearTiles();
+    }
+  }
+  document.addEventListener("fullscreenchange", syncFullscreen);
+  document.addEventListener("webkitfullscreenchange", syncFullscreen);
+
+  /* ── Input ────────────────────────────────────────────────────── */
+  window.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && (held || demoMode)) {
+      e.preventDefault();
+      if (demoMode) { exitDemo(); showToast("已退出全屏演示"); }
+      else { clearTiles(); chosen = null; held = false; showToast("已取消"); }
+      return;
+    }
+    if (e.code === triggerCode) {
+      e.preventDefault();
+      if (!demoMode) {
+        showToast(canLockKeyboard
+          ? "先点「开始全屏演示」，浏览器才不会抢走组合键"
+          : "此浏览器不支持键盘演示 · 直接点击应用即可");
+        pulse(0.7);
+        return;
+      }
+      startHold();
+      return;
+    }
     if (!held) return;
     const k = isMac ? e.key.toUpperCase() : (e.code.match(/^(?:Key|Digit)([A-Z0-9])$/)?.[1] ?? "");
     if (/^[A-Z0-9]$/.test(k)) {
@@ -832,9 +935,8 @@
   window.addEventListener("blur", () => { if (held) endHold(false); });
 
   pillEl.addEventListener("click", () => {
-    if (blind) { showToast(`盲操模式：按住 ${triggerLabel} 再按字母`); return; }
-    pulse(0.88);
-    showToast(`按住 ${triggerLabel} 再按一个字母`);
+    if (demoMode) { exitDemo(); showToast("已退出全屏演示"); return; }
+    enterDemo();
   });
 
   tilesEl.addEventListener("click", (e) => {
