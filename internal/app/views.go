@@ -292,7 +292,7 @@ func (s *State) settingsBody(cx *core.Scope) core.Node {
 	languageButton := func(lang i18n.Lang, label string) ui.Button {
 		button := ui.Button{Text: label, Variant: ui.ButtonSecondary, OnPress: func() { s.setLanguage(string(lang)) }}
 		if s.language() == lang {
-			button.Color = func() core.Color { return ui.Mix(c.Accent(), core.RGB(0x000000), 0.28) }
+			button.Variant = ui.ButtonPrimary
 		}
 		return button
 	}
