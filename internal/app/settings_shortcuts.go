@@ -72,11 +72,14 @@ func shortcutText(text string, size core.Points, weight core.FontWeight, color f
 }
 
 func shortcutAppIcon(c ui.Colors, encoded string, size core.Points, id string) core.Node {
-	style := core.Style{Width: core.Pt(size), Height: core.Pt(size), FlexShrink: 0}
+	// The icon's corner follows the platform's rounded shape, including
+	// square icons from Windows and Linux.
+	style := core.Style{Width: core.Pt(size), Height: core.Pt(size), FlexShrink: 0,
+		CornerRadius: size * 0.225, BorderCurve: core.BorderCurveContinuous}
 	if data, err := base64.StdEncoding.DecodeString(encoded); err == nil && len(data) > 0 {
 		return core.Image{Source: core.ImageSource{Data: data}, Style: style, TestID: id}
 	}
-	style.Background, style.CornerRadius = c.Surface(), ui.RadiusControl
+	style.Background = c.Surface()
 	style.AlignItems, style.JustifyContent = core.AlignCenter, core.JustifyCenter
 	return core.View{Style: style, TestID: id + "-fallback", Children: []core.Node{ui.Icon(lucide.AppWindow, size*0.65, c.Text)}}
 }

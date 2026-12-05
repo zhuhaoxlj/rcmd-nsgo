@@ -297,13 +297,15 @@ func (s *State) settingsBody(cx *core.Scope, page *core.Signal[string]) core.Nod
 		}},
 	))
 
-	appLabel := "rcmd-nsgo"
-	if version := core.App().Version; version != "" {
-		appLabel += " " + version
-	}
+	appLabel := appName()
 	nav := []core.Node{core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, Padding: core.Symmetric(8, 3), Margin: core.Edges{Bottom: 8}}, Children: []core.Node{
-		core.Image{Source: core.ImageSource{Data: icon.PNG}, Style: core.Style{Width: core.Pt(30), Height: core.Pt(30), FlexShrink: 0}, TestID: "settings-app-logo"},
-		shortcutText("rcmd-nsgo", 13, ui.Semibold, c.Text),
+		core.Image{Source: core.ImageSource{Data: icon.PNG}, Style: core.Style{Width: core.Pt(30), Height: core.Pt(30), CornerRadius: 8, BorderCurve: core.BorderCurveContinuous, FlexShrink: 0}, TestID: "settings-app-logo"},
+		core.View{Style: core.Style{Gap: 1, MinWidth: core.Pt(0)}, Children: []core.Node{
+			shortcutText("rcmd-nsgo", 13, ui.Semibold, c.Text),
+			core.Show{When: func() bool { return core.App().Version != "" }, Then: func(*core.Scope) core.Node {
+				return shortcutText(core.App().Version, 11, ui.Regular, secondary)
+			}},
+		}},
 	}}}
 	for _, entry := range []struct {
 		name  string

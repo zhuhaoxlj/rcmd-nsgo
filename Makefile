@@ -75,7 +75,7 @@ dmg:
 	cp -R packaging/dmg/.background build/dmg/.background
 	cp packaging/dmg/.DS_Store build/dmg/.DS_Store
 	ln -s /Applications build/dmg/Applications
-	hdiutil create -volname rcmd-nsgo -srcfolder build/dmg -fs HFS+ \
+	hdiutil create -volname "rcmd-nsgo $(VERSION)" -srcfolder build/dmg -fs HFS+ \
 		-format UDZO -imagekey zlib-level=9 -ov "$(DMG)"
 	cd dist/releases && shasum -a 256 "$(notdir $(DMG))" > "$(notdir $(DMG)).sha256"
 	rm -rf build/dmg

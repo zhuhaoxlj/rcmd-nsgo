@@ -85,6 +85,16 @@ type State struct {
 	pendingSelection func()
 }
 
+// appName is the app with the running build's version, shown in the
+// settings title bar and footer.
+func appName() string {
+	name := "rcmd-nsgo"
+	if version := core.App().Version; version != "" {
+		name += " " + version
+	}
+	return name
+}
+
 // New builds the app's state and starts the helper.
 func New(cx *core.Scope) *State {
 	s := &State{
@@ -175,7 +185,7 @@ func (s *State) Start() {
 // hides it instead of closing it: a menu bar app has no other window to
 // come back to, and Show on a closed window does nothing.
 func (s *State) openSettingsWindow(hidden bool) *desktop.Window {
-	options := desktop.WindowOptions{Title: "rcmd-nsgo", Key: "settings", Width: 1040, Height: 640, Hidden: hidden}
+	options := desktop.WindowOptions{Title: appName(), Key: "settings", Width: 1040, Height: 640, Hidden: hidden}
 	w := desktop.OpenWindow(s.cx, options, s.SettingsView)
 	if w != nil {
 		w.OnClosing(s.cx, func(closing *desktop.WindowClosing) {

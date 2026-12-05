@@ -30,6 +30,16 @@ func TestMissingPermissionSettings(t *testing.T) {
 	}
 }
 
+func TestAppNameIncludesBuildVersion(t *testing.T) {
+	label := "rcmd-nsgo"
+	if version := core.App().Version; version != "" {
+		label += " " + version
+	}
+	if got := appName(); got != label {
+		t.Fatalf("app name = %q, want %q", got, label)
+	}
+}
+
 func TestSettingsFooterShowsBuildVersion(t *testing.T) {
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		return New(cx).SettingsView(cx)
@@ -110,6 +120,11 @@ func TestShortcutBoardDisplaysAvailableIcons(t *testing.T) {
 	app.Find("id:shortcut-icon-e")
 	app.Find("id:shortcut-icon-b-fallback")
 	app.Find("id:settings-app-logo")
+	for _, id := range []string{"settings-app-logo", "shortcut-icon-w"} {
+		if radius := app.Find("id:" + id).Style.CornerRadius; radius <= 0 {
+			t.Errorf("%s has no rounded corners", id)
+		}
+	}
 	if len(app.QueryMounted("id:shortcut-icon-a")) != 0 {
 		t.Fatal("empty keys should not show an application icon")
 	}
