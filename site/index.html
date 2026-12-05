@@ -236,9 +236,10 @@
 
   .panel {
     position: relative;
-    width: min(680px, 100%);
-    padding: 20px 22px 18px;
-    border-radius: 20px;
+    width: min(760px, 100%);
+    padding: 18px;
+    border-radius: 14px;
+    display: flex; flex-direction: column; gap: 12px;
     background: var(--surface);
     backdrop-filter: blur(24px) saturate(180%);
     -webkit-backdrop-filter: blur(24px) saturate(180%);
@@ -251,70 +252,67 @@
   .panel[data-hidden="1"] { visibility: hidden; }
   .panel-head {
     display: flex; align-items: baseline; justify-content: space-between; gap: 16px;
-    margin-bottom: 14px;
   }
-  .panel-title { font-size: 1.0625rem; font-weight: 600; letter-spacing: -0.01em; }
-  .panel-hint { font-size: 0.75rem; color: var(--faint); }
+  .panel-title { font-size: 1.25rem; font-weight: 600; letter-spacing: -0.01em; }
+  .panel-hint { font-size: 0.6875rem; color: var(--faint); }
   .tiles {
-    display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px;
+    display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px;
   }
-  @media (max-width: 560px) { .tiles { grid-template-columns: repeat(2, 1fr); } }
+  @media (max-width: 720px) { .tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+  @media (max-width: 560px) { .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 
   .tile {
-    display: flex; align-items: center; gap: 10px;
-    padding: 10px; border-radius: 12px;
-    background: var(--bg-soft);
-    border: 1px solid transparent;
-    min-width: 0;
+    display: flex; flex-direction: column; gap: 4px;
+    height: 86px; padding: 10px; border-radius: 10px;
+    background: var(--surface-solid);
+    border: 1px solid var(--line);
+    min-width: 0; overflow: hidden; cursor: pointer;
     transition: background 120ms ease-out, border-color 120ms ease-out, transform 100ms ease-out;
   }
-  .tile[data-on="1"] {
-    background: var(--accent-wash);
-    border-color: color-mix(in srgb, var(--accent) 45%, transparent);
-  }
-  .tile[data-commit="1"] {
+  .tile:hover { border-color: var(--line-strong); }
+  .tile[data-on="1"], .tile[data-commit="1"] {
     background: var(--accent);
     border-color: var(--accent);
     color: var(--accent-ink);
-    transform: scale(1.02);
   }
-  .tile[data-commit="1"] .tile-name { color: var(--accent-ink); }
+  .tile[data-commit="1"] { transform: scale(1.02); }
+  .tile[data-on="1"] .tile-name, .tile[data-commit="1"] .tile-name,
+  .tile[data-on="1"] .tile-status, .tile[data-commit="1"] .tile-status { color: var(--accent-ink); }
+  .tile[data-on="1"] .tile-status, .tile[data-commit="1"] .tile-status { opacity: 0.78; }
 
+  .tile-head { display: flex; align-items: center; gap: 8px; height: 30px; flex: none; }
   .badge {
     flex: none;
     display: grid; place-items: center;
-    width: 24px; height: 24px; border-radius: 7px;
+    width: 26px; height: 26px; border-radius: 7px;
     border: 1px solid var(--line);
-    background: var(--surface-solid);
-    font-size: 0.6875rem; font-weight: 700; letter-spacing: 0.02em;
+    background: var(--bg-soft);
+    font-size: 0.75rem; font-weight: 600; letter-spacing: 0.02em;
     transition: background 120ms ease, color 120ms ease, border-color 120ms ease;
   }
-  .tile[data-on="1"] .badge {
-    background: var(--accent); color: var(--accent-ink); border-color: transparent;
+  .tile[data-on="1"] .badge, .tile[data-commit="1"] .badge {
+    background: transparent;
+    border-color: color-mix(in srgb, var(--accent-ink) 45%, transparent);
+    color: var(--accent-ink);
   }
-  .tile[data-commit="1"] .badge {
-    background: var(--surface-solid); color: var(--accent); border-color: transparent;
-  }
-  .appicon {
-    flex: none;
-    width: 22px; height: 22px; border-radius: 6px;
-    display: grid; place-items: center;
-    font-size: 0.6875rem; font-weight: 700; color: #fff;
-    letter-spacing: 0;
-  }
+  .appicon { flex: none; display: block; width: 30px; height: 30px; object-fit: contain; }
   .tile-name {
-    min-width: 0;
-    font-size: 0.8125rem; color: var(--fg);
+    min-width: 0; font-size: 0.8125rem; font-weight: 500; line-height: 18px;
+    color: var(--fg);
     white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .tile-status {
+    height: 14px; line-height: 14px; font-size: 0.625rem; color: var(--faint);
+    white-space: nowrap; overflow: hidden;
   }
 
   .demo-foot {
     display: flex; flex-wrap: wrap; align-items: center; gap: 12px;
-    margin-top: 16px; padding-top: 14px;
-    border-top: 1px solid var(--line);
-    font-size: 0.75rem; color: var(--faint);
+    font-size: 0.625rem; color: var(--faint);
   }
-  .demo-foot .spacer { flex: 1; }
+
+  .stage-meta { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 14px; }
+  .stage-meta .stage-note { margin: 0; }
 
   .demo-toast {
     position: absolute; left: 50%; bottom: 8px;
@@ -482,7 +480,10 @@
     <button class="hold-pill" id="holdPill" type="button">
       点一下开始演示 · 或按住 <kbd id="demoTrigger">触发键</kbd> 再按字母
     </button>
-    <p class="stage-note">网页演示也可以直接点击应用。</p>
+    <div class="stage-meta">
+      <p class="stage-note">网页演示也可以直接点击应用。</p>
+      <button class="ghost-btn" id="blindBtn" type="button" aria-pressed="false">盲操模式</button>
+    </div>
   </div>
 
   <div class="wrap panel-wrap">
@@ -494,8 +495,7 @@
       <div class="tiles" id="tiles"></div>
       <div class="demo-foot">
         <span id="assignmentHint"></span>
-        <span class="spacer"></span>
-        <button class="ghost-btn" id="blindBtn" type="button" aria-pressed="false">盲操模式</button>
+        <span>右 Shift + 字母：在共用同一字母的应用间循环</span>
       </div>
     </div>
 
@@ -644,18 +644,18 @@
   "use strict";
 
   const apps = [
-    { key: "W", name: "微信",            hue: 145, sat: 60, mark: "微" },
-    { key: "C", name: "Cindy",           hue: 340, sat: 58, mark: "C" },
-    { key: "D", name: "钉钉",            hue: 205, sat: 72, mark: "钉" },
-    { key: "E", name: "DeepSeek", hue: 265, sat: 45, mark: "D" },
-    { key: "F", name: "访达",            hue: 200, sat: 80, mark: "访" },
-    { key: "G", name: "Ghostty",         hue: 250, sat: 40, mark: "G" },
-    { key: "L", name: "Clash Verge",     hue: 285, sat: 52, mark: "C" },
-    { key: "O", name: "Folia",           hue: 25,  sat: 70, mark: "F" },
-    { key: "R", name: "Chrome",   hue: 45,  sat: 78, mark: "G" },
-    { key: "U", name: "fluxdo",          hue: 35,  sat: 76, mark: "f" },
-    { key: "B", name: "BaoCode",         hue: 220, sat: 30, mark: "B" },
-    { key: "T", name: "终端",            hue: 210, sat: 14, mark: "终" }
+    { key: "C", name: "Cindy",           icon: "demo-icons/cindy.png",       status: "" },
+    { key: "D", name: "钉钉",            icon: "demo-icons/dingtalk.png",    status: "" },
+    { key: "E", name: "DeepSeek",        icon: "demo-icons/deepseek.png",    status: "未运行" },
+    { key: "F", name: "访达",            icon: "demo-icons/finder.png",      status: "3 个窗口" },
+    { key: "G", name: "ELYTerminal",     icon: "demo-icons/elyterminal.png", status: "" },
+    { key: "L", name: "LifeOS",          icon: "demo-icons/lifeos.png",      status: "" },
+    { key: "N", name: "网易云音乐",      icon: "demo-icons/netease.png",     status: "2 个窗口" },
+    { key: "O", name: "OpenChamber",     icon: "demo-icons/openchamber.png", status: "" },
+    { key: "R", name: "ego lite",        icon: "demo-icons/egolite.png",     status: "" },
+    { key: "T", name: "终端",            icon: "demo-icons/terminal.png",    status: "" },
+    { key: "V", name: "Cursor",          icon: "demo-icons/cursor.png",      status: "2 个窗口" },
+    { key: "W", name: "微信",            icon: "demo-icons/wechat.png",      status: "2 个窗口" }
   ];
 
   const tilesEl  = document.getElementById("tiles");
@@ -672,7 +672,7 @@
   const triggerLabel = isMac ? "右 ⌘" : "右 Alt";
   const releaseHint = `松开 ${triggerLabel} 切换`;
   document.getElementById("demoTrigger").textContent = triggerLabel;
-  document.getElementById("assignmentHint").textContent = `${isMac ? "Option" : "左 Alt"} + 字母：在应用里为前台应用分配字母`;
+  document.getElementById("assignmentHint").textContent = `${isMac ? "Option" : "左 Alt"} + 字母：把该字母分配给前台应用`;
   panelHint.textContent = `${releaseHint} · Esc 取消`;
 
   /* ── Tiles ────────────────────────────────────────────────────── */
@@ -681,13 +681,11 @@
     const tile = document.createElement("div");
     tile.className = "tile";
     tile.dataset.key = app.key;
-    const bg = "linear-gradient(150deg," +
-      "hsl(" + app.hue + " " + app.sat + "% 62%)," +
-      "hsl(" + ((app.hue + 24) % 360) + " " + app.sat + "% 46%))";
     tile.innerHTML =
-      '<span class="badge">' + app.key + "</span>" +
-      '<span class="appicon" aria-hidden="true" style="background:' + bg + '">' + app.mark + "</span>" +
-      '<span class="tile-name" title="' + app.name + '">' + app.name + "</span>";
+      '<div class="tile-head"><span class="badge">' + app.key + "</span>" +
+      '<img class="appicon" src="' + app.icon + '" alt="" width="30" height="30"></div>' +
+      '<span class="tile-name" title="' + app.name + '">' + app.name + "</span>" +
+      '<span class="tile-status">' + (app.status || "") + "</span>";
     tilesEl.appendChild(tile);
     tileByKey.set(app.key, { tile, app });
   }
