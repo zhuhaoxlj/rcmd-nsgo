@@ -43,7 +43,9 @@ func TestSettingsInputContrast(t *testing.T) {
 				return s.SettingsView(cx)
 			}, nsgotest.Size(680, 760))
 
-			for _, selector := range []string{"role:textbox 搜索运行中的应用…", "id:pick-key-chrome"} {
+			for _, id := range []string{"assign-search", "pick-key-chrome", "ignored-bundle"} {
+				app.Press("id:" + id + "-display")
+				selector := "id:" + id
 				field := app.Find(selector)
 				for _, color := range []core.Color{field.Input.Style.Color, field.Input.PlaceholderColor} {
 					if ratio := textContrast(color, field.Style.Background); ratio < 4.5 {
@@ -53,6 +55,72 @@ func TestSettingsInputContrast(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestAssignmentKeyEditorsMountOnlyWhileEditing(t *testing.T) {
+	var state *State
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		state = New(cx)
+		state.settings.Assign("w", "wechat", "WeChat")
+		state.pickable.Set([]helper.App{
+			{Name: "WeChat", BundleID: "wechat"},
+			{Name: "Browser", BundleID: "browser"},
+		})
+		return state.SettingsView(cx)
+	}, nsgotest.Size(680, 760))
+
+	for _, id := range []string{"assign-key-wechat", "pick-key-wechat", "pick-key-browser"} {
+		app.Find("id:" + id + "-display")
+		if len(app.QueryMounted("id:"+id)) != 0 {
+			t.Fatalf("%s mounted a text editor before editing", id)
+		}
+	}
+	app.Press("id:pick-key-browser-display")
+	if field := app.Find("id:pick-key-browser"); !field.Focused {
+		t.Fatal("the slot should focus its editor when pressed")
+	}
+	app.Press("id:assign-search-display")
+	if len(app.QueryMounted("id:pick-key-browser")) != 0 {
+		t.Fatal("the editor should unmount on blur")
+	}
+	app.Press("id:pick-key-browser-display")
+	app.KeyPress("id:pick-key-browser", "x")
+	if got := state.settings.Assignments["x"]; got != "browser" {
+		t.Fatalf("pickable app binding = %q, want browser", got)
+	}
+	app.Press("id:assign-key-wechat-display")
+	app.KeyPress("id:assign-key-wechat", "Backspace")
+	if got := state.settings.Assignments["w"]; got != "" {
+		t.Fatalf("Backspace left a binding for w: %q", got)
+	}
+}
+
+func TestSettingsTextFieldsPreserveDraftsWhileUnmounted(t *testing.T) {
+	var state *State
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		state = New(cx)
+		state.pickable.Set([]helper.App{{Name: "Browser", BundleID: "browser"}, {Name: "Chat", BundleID: "chat"}})
+		return state.SettingsView(cx)
+	}, nsgotest.Size(680, 760))
+
+	app.Find("text:com.example.app")
+	if len(app.QueryMounted("id:ignored-bundle")) != 0 || len(app.QueryMounted("id:assign-search")) != 0 {
+		t.Fatal("idle settings fields should not mount native editors")
+	}
+	app.Press("id:assign-search-display")
+	app.Type("id:assign-search", "Browser")
+	if len(app.QueryMounted("id:pick-key-chat-display")) != 0 {
+		t.Fatal("typing should filter the app list")
+	}
+	app.Press("id:ignored-bundle-display")
+	app.Type("id:ignored-bundle", "com.example.test")
+	app.Press("id:assign-search-display")
+	app.Find("text:com.example.test")
+	app.Press("id:ignore-bundle")
+	if !state.settings.IsIgnored("com.example.test") {
+		t.Fatal("Ignore should save the draft even after the editor unmounts")
+	}
+	app.Find("text:com.example.app")
 }
 
 func textContrast(foreground, background core.Color) float64 {

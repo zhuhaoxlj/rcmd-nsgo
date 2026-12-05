@@ -148,8 +148,12 @@ var messages = map[string][2]string{
 		"No letters assigned yet. Pick a running app below.",
 	},
 	"assign.help": {
-		"要精确指定字母，直接在应用后面的字母格里按键；点右侧的按钮会分配名字里下一个可用字母，已经有字母的则改为移除。",
-		"Type a key in an app's slot to set exactly that key. The button gives the app the next free letter of its name, or removes the key it already has.",
+		"点选应用后面的字母格，再按键即可指定。右侧的按钮会分配名字里下一个可用字母，已有字母时则移除。",
+		"Select an app’s key slot and press a key to assign it. The button gives the app the next free letter of its name, or removes the key it already has.",
+	},
+	"assign.editKey": {
+		"编辑 %s 的快捷键",
+		"Edit shortcut for %s",
 	},
 	"assign.search": {
 		"搜索运行中的应用…",
@@ -184,6 +188,10 @@ var messages = map[string][2]string{
 		"every key is taken — remove one first",
 	},
 
+	"ignored.bundleID": {
+		"要忽略的应用标识符",
+		"App identifier to ignore",
+	},
 	"ignored.title": {
 		"忽略的应用",
 		"Ignored apps",

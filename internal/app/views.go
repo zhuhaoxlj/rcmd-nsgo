@@ -53,6 +53,54 @@ func settingsInput(c ui.Colors, input core.Input) core.Input {
 	return input
 }
 
+// Draw idle text with the scroll content. On macOS an Input hosts a separate
+// NSTextField, so only mount that editor while the field is being edited.
+func editableSettingsField(cx *core.Scope, c ui.Colors, input core.Input) core.Node {
+	editing := core.NewSignal(cx, false)
+	input.AutoFocus = true
+	input.OnBlur = func() { editing.Set(false) }
+	field := settingsInput(c, input)
+	return core.Dynamic(func(*core.Scope) core.Node {
+		if editing.Get() {
+			return field
+		}
+		text := input.Value()
+		color := c.Text
+		if text == "" {
+			text = input.Placeholder
+			color = func() core.Color { return ui.Mix(c.Field(), c.Text(), 0.75) }
+		}
+		label := input.Label
+		if text != "" {
+			label += " · " + text
+		}
+		weight := ui.Regular
+		centered := input.Style.TextAlign == core.TextAlignCenter
+		if centered {
+			weight = ui.Medium
+		}
+		caption := ui.Text(text, 13, weight, color)
+		caption.MaxLines = 1
+		caption.EllipsizeMode = core.EllipsizeTail
+		return core.View{
+			Style: input.Style,
+			StyleFunc: func() core.Style {
+				style := field.StyleFunc()
+				style.JustifyContent = core.JustifyCenter
+				if centered {
+					style.AlignItems = core.AlignCenter
+					style.Padding = core.Edges{}
+				}
+				style.FocusVisible = ui.FocusRing(cx, 2)
+				return style
+			},
+			Role: core.RoleButton, Label: label, TestID: input.TestID + "-display",
+			OnPress:  func(core.PressEvent) { editing.Set(true) },
+			Children: []core.Node{caption},
+		}
+	})
+}
+
 func letterBadge(cx *core.Scope, letter string, filled bool) core.Node {
 	c := ui.ColorsOf(cx)
 	// On the filled badge the letter sits on the accent, so it takes the
@@ -280,7 +328,7 @@ func (s *State) settingsBody(cx *core.Scope) core.Node {
 				// the text: the caret lands wherever the click put it, so
 				// reading the edited text meant a new key could end up
 				// next to the old one.
-				keyField := settingsInput(c, core.Input{
+				keyField := editableSettingsField(cx, c, core.Input{
 					Value: func() string { return strings.ToUpper(letter) },
 					OnKeyPress: func(key string) {
 						if key == "Backspace" {
@@ -295,6 +343,7 @@ func (s *State) settingsBody(cx *core.Scope) core.Node {
 						s.settings.Assign(next, bundle, name)
 						s.save()
 					},
+					Label:  s.trf("assign.editKey", name),
 					TestID: "assign-key-" + bundle,
 					Style:  core.Style{Width: core.Pt(38), TextAlign: core.TextAlignCenter},
 				})
@@ -363,8 +412,8 @@ func (s *State) settingsBody(cx *core.Scope) core.Node {
 			return core.View{Style: core.Style{Gap: 4}, Children: rows}
 		}),
 		core.View{Style: core.Style{Direction: core.Row, Gap: 8, AlignItems: core.AlignCenter}, Children: []core.Node{
-			settingsInput(c, core.Input{Value: draftIgnore.Get, OnChange: draftIgnore.Set, Placeholder: "com.example.app", Label: s.tr("ignored.title"), Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(0)}}),
-			ui.Button{Text: s.tr("common.ignore"), Variant: ui.ButtonSecondary, OnPress: func() {
+			editableSettingsField(cx, c, core.Input{Value: draftIgnore.Get, OnChange: draftIgnore.Set, Placeholder: "com.example.app", Label: s.tr("ignored.bundleID"), TestID: "ignored-bundle", Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(0)}}),
+			ui.Button{Text: s.tr("common.ignore"), Variant: ui.ButtonSecondary, TestID: "ignore-bundle", OnPress: func() {
 				bundle := strings.TrimSpace(draftIgnore.Get())
 				if bundle == "" {
 					return
@@ -422,7 +471,7 @@ func (s *State) assignPicker(cx *core.Scope, c ui.Colors, secondary func() core.
 	help := wrapped(ui.Text(s.tr("assign.help"), 12, ui.Regular, secondary))
 	searchLabel := s.tr("assign.search")
 	fieldRow := core.View{Style: core.Style{Direction: core.Row, Gap: 8, AlignItems: core.AlignCenter}, Children: []core.Node{
-		settingsInput(c, core.Input{Value: query.Get, OnChange: query.Set, Placeholder: searchLabel, Label: searchLabel, Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(0)}}),
+		editableSettingsField(cx, c, core.Input{Value: query.Get, OnChange: query.Set, Placeholder: searchLabel, Label: searchLabel, TestID: "assign-search", Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(0)}}),
 		ui.Button{Text: s.tr("common.refresh"), Variant: ui.ButtonGhost, OnPress: s.refreshPickableApps},
 	}}
 	empty := core.Dynamic(func(*core.Scope) core.Node {
@@ -441,7 +490,7 @@ func (s *State) assignPicker(cx *core.Scope, c ui.Colors, secondary func() core.
 		// neither the key slots nor their buttons worked.
 		core.View{Style: core.Style{Gap: 2}, Children: []core.Node{
 			core.Each(rows.Get, func(r pickRow) string { return r.bundle }, func(cx *core.Scope, item func() pickRow, index func() int) core.Node {
-				return core.Dynamic(func(*core.Scope) core.Node { return s.pickableRow(cx, c, item, note) })
+				return core.Dynamic(func(cx *core.Scope) core.Node { return s.pickableRow(cx, c, item, note) })
 			}),
 		}},
 		noteView(note, c),
@@ -491,7 +540,7 @@ func (s *State) pickableRow(cx *core.Scope, c ui.Colors, item func() pickRow, no
 
 	// The key slot shows the assigned letter, or the one the app would
 	// get; typing into it sets that key, and Backspace removes it.
-	keySlot := settingsInput(c, core.Input{
+	keySlot := editableSettingsField(cx, c, core.Input{
 		Value: func() string {
 			if r.assigned {
 				return strings.ToUpper(r.letter)
@@ -520,6 +569,7 @@ func (s *State) pickableRow(cx *core.Scope, c ui.Colors, item func() pickRow, no
 			s.save()
 			note.Set(s.trf("assign.set", strings.ToUpper(next), r.name))
 		},
+		Label:  s.trf("assign.editKey", r.name),
 		TestID: "pick-key-" + r.bundle,
 		Style:  core.Style{Width: core.Pt(40), TextAlign: core.TextAlignCenter, FontWeight: core.FontWeightMedium},
 	})
