@@ -30,6 +30,17 @@ func TestMissingPermissionSettings(t *testing.T) {
 	}
 }
 
+func TestSettingsFooterShowsBuildVersion(t *testing.T) {
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		return New(cx).SettingsView(cx)
+	}, nsgotest.Size(680, 760))
+	label := "rcmd-nsgo"
+	if version := core.App().Version; version != "" {
+		label += " " + version
+	}
+	app.Find("text:" + label + " · 用 NSGo 复刻的 rcmd。")
+}
+
 func TestSettingsInputContrast(t *testing.T) {
 	for _, test := range []struct {
 		name       string

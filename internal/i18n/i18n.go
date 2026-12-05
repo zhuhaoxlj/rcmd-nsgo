@@ -219,8 +219,8 @@ var messages = map[string][2]string{
 	},
 
 	"footer": {
-		"rcmd-nsgo 0.1.0 · 用 NSGo 复刻的 rcmd。",
-		"rcmd-nsgo 0.1.0 · a reverse-engineered rcmd, built with NSGo.",
+		"%s · 用 NSGo 复刻的 rcmd。",
+		"%s · a reverse-engineered rcmd, built with NSGo.",
 	},
 
 	"switcher.title": {

@@ -427,7 +427,11 @@ func (s *State) settingsBody(cx *core.Scope) core.Node {
 	)
 	children = append(children, ignoredCard)
 
-	children = append(children, ui.Text(s.tr("footer"), 10, ui.Regular, c.Muted))
+	appLabel := "rcmd-nsgo"
+	if version := core.App().Version; version != "" {
+		appLabel += " " + version
+	}
+	children = append(children, ui.Text(s.trf("footer", appLabel), 10, ui.Regular, c.Muted))
 
 	return core.Scroll{Style: core.Style{FlexGrow: 1, Background: c.Background()}, Children: []core.Node{
 		core.View{Style: core.Style{Padding: core.All(24), Gap: 14}, Children: children},
