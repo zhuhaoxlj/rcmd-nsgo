@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"fmt"
 	"runtime"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -62,10 +63,9 @@ type State struct {
 	selected   *core.Signal[string]
 	status     *core.Signal[string]
 	permission *core.Signal[helper.Permission]
-	pickable   *core.Signal[[]helper.App]
-	// known is every running app with its icon, ignored ones included, so
-	// the ignored list can show an app the same way the picker does.
-	known *core.Signal[[]helper.App]
+	// known is every running app, including ignored apps.
+	known         *core.Signal[[]helper.App]
+	settingsIcons *core.Signal[map[string]string]
 	// lang follows settings.Language, so views rebuild when it changes.
 	lang *core.Signal[string]
 
@@ -101,8 +101,8 @@ func New(cx *core.Scope) *State {
 	s.selected = core.NewSignal(cx, "")
 	s.status = core.NewSignal(cx, "")
 	s.permission = core.NewSignal(cx, helper.Permission{})
-	s.pickable = core.NewSignalFunc(cx, []helper.App{}, nil)
 	s.known = core.NewSignalFunc(cx, []helper.App{}, nil)
+	s.settingsIcons = core.NewSignalFunc(cx, map[string]string{}, nil)
 	s.lang = core.NewSignal(cx, string(i18n.Normalize(s.settings.Language)))
 	return s
 }
@@ -175,9 +175,8 @@ func (s *State) Start() {
 // hides it instead of closing it: a menu bar app has no other window to
 // come back to, and Show on a closed window does nothing.
 func (s *State) openSettingsWindow(hidden bool) *desktop.Window {
-	w := desktop.OpenWindow(s.cx, desktop.WindowOptions{
-		Title: "rcmd-nsgo", Key: "settings", Width: 680, Height: 760, Hidden: hidden,
-	}, func(cx *core.Scope) core.Node { return s.SettingsView(cx) })
+	options := desktop.WindowOptions{Title: "rcmd-nsgo", Key: "settings", Width: 1040, Height: 640, Hidden: hidden}
+	w := desktop.OpenWindow(s.cx, options, s.SettingsView)
 	if w != nil {
 		w.OnClosing(s.cx, func(closing *desktop.WindowClosing) {
 			closing.Cancel()
@@ -630,85 +629,72 @@ func (s *State) checkPermissions(onChecked func(helper.Permission)) {
 	}()
 }
 
-// SortedAssignments returns the static assignments by letter.
-func (s *State) SortedAssignments() [][2]string {
-	out := make([][2]string, 0, len(s.settings.Assignments))
-	for letter, bundle := range s.settings.Assignments {
-		out = append(out, [2]string{letter, bundle})
-	}
-	sort.Slice(out, func(i, j int) bool { return letterRank(out[i][0]) < letterRank(out[j][0]) })
-	return out
-}
-
-// refreshPickableApps fills pickable with the running apps the settings
-// window offers for assignment: every regular app that is not ignored,
-// the active one first, then by name.
+// refreshPickableApps refreshes the running applications shown in settings.
 func (s *State) refreshPickableApps() {
 	if s.bridge == nil || s.refreshingPicker {
 		return
 	}
 	s.refreshingPicker = true
+	var saved []string
+	if runtime.GOOS != "linux" {
+		cached := s.settingsIcons.GetUntracked()
+		for _, id := range s.settings.Assignments {
+			if cached[id] == "" {
+				saved = append(saved, id)
+			}
+		}
+	}
 	go func() {
 		apps, err := s.bridge.Apps()
+		var installedIcons map[string]string
+		if err == nil && len(saved) > 0 {
+			for _, a := range apps {
+				if a.Icon != "" {
+					saved = slices.DeleteFunc(saved, func(id string) bool { return id == a.BundleID })
+				}
+			}
+			if len(saved) > 0 {
+				installedIcons, _ = s.bridge.SavedAppIcons(saved)
+			}
+		}
 		s.cx.Post(func() {
 			s.refreshingPicker = false
 			if err != nil {
 				return
 			}
 			known := make([]helper.App, 0, len(apps))
-			out := make([]helper.App, 0, len(apps))
 			for _, a := range apps {
 				if a.BundleID == "" {
 					continue
 				}
 				known = append(known, a)
-				if s.settings.IsIgnored(a.BundleID) {
-					continue
-				}
-				out = append(out, a)
 			}
-			s.known.Set(known)
-			sort.SliceStable(out, func(i, j int) bool {
-				if out[i].Active != out[j].Active {
-					return out[i].Active
+			sort.SliceStable(known, func(i, j int) bool {
+				if known[i].Active != known[j].Active {
+					return known[i].Active
 				}
 				// Same order buildEntries uses, so a suggested letter here
 				// matches the letter the switcher shows for that app.
-				return strings.ToLower(out[i].Name) < strings.ToLower(out[j].Name)
+				return strings.ToLower(known[i].Name) < strings.ToLower(known[j].Name)
 			})
-			s.pickable.Set(out)
+			// Keep the icon for bound apps after they close, without keeping
+			// their running state or growing the cache across unrelated apps.
+			icons := make(map[string]string, len(known)+len(s.settings.Assignments))
+			previous := s.settingsIcons.GetUntracked()
+			for _, id := range s.settings.Assignments {
+				if icon := installedIcons[id]; icon != "" {
+					icons[id] = icon
+				} else if icon := previous[id]; icon != "" {
+					icons[id] = icon
+				}
+			}
+			for _, a := range known {
+				if a.Icon != "" {
+					icons[a.BundleID] = a.Icon
+				}
+			}
+			s.settingsIcons.Set(icons)
+			s.known.Set(known)
 		})
 	}()
-}
-
-// PickableApps is the running apps the settings window may assign.
-func (s *State) PickableApps() []helper.App { return s.pickable.Get() }
-
-// knownApp returns the running app with bundle, from the last listing.
-func (s *State) knownApp(bundle string) (helper.App, bool) {
-	for _, a := range s.known.Get() {
-		if a.BundleID == bundle {
-			return a, true
-		}
-	}
-	return helper.App{}, false
-}
-
-// AssignNext gives bundle the next free letter, or letter when it is
-// given, and saves. It returns the letter used, "" when every letter is
-// taken.
-func (s *State) AssignNext(letter, bundle, name string) string {
-	if letter == "" {
-		used := map[string]bool{}
-		for l := range s.settings.Assignments {
-			used[l] = true
-		}
-		letter = nextLetter(name, used)
-	}
-	if letter == "" {
-		return ""
-	}
-	s.settings.Assign(letter, bundle, name)
-	s.save()
-	return letter
 }

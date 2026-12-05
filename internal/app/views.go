@@ -1,19 +1,19 @@
 package app
 
 import (
-	"encoding/base64"
-	"fmt"
 	"runtime"
 	"sort"
 	"strings"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/desktop"
+	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 
 	"github.com/mark/rcmd-nsgo/internal/helper"
 	"github.com/mark/rcmd-nsgo/internal/i18n"
 	"github.com/mark/rcmd-nsgo/internal/model"
+	"github.com/mark/rcmd-nsgo/packaging/icon"
 )
 
 const (
@@ -41,12 +41,14 @@ func wrapped(t core.Text) core.Text {
 }
 
 func settingsInput(c ui.Colors, input core.Input) core.Input {
+	// Match ui.Input's geometry, with a higher-contrast placeholder.
 	input.StyleFunc = func() core.Style {
 		return core.Style{
-			Height: core.Pt(ui.ButtonHeight), Padding: core.Symmetric(0, 8), CornerRadius: ui.RadiusControl,
+			Height: core.Pt(ui.ButtonHeight), Padding: core.Symmetric(0, 10), CornerRadius: ui.RadiusControl,
 			FontSize: 13, Color: c.Text(), PlaceholderColor: ui.Mix(c.Field(), c.Text(), 0.75),
 			Background: c.Field(), BorderWidth: 1, BorderColor: c.FieldBorder(),
-			CaretColor: c.Text(), SelectionColor: c.Now().Selection,
+			CaretColor: c.Accent(), SelectionColor: c.Now().Selection,
+			Hover: &core.Style{BorderColor: ui.Mix(c.FieldBorder(), c.Text(), 0.25)},
 			Focus: &core.Style{BorderColor: c.Accent()},
 		}
 	}
@@ -143,9 +145,10 @@ func (s *State) SettingsView(cx *core.Scope) core.Node {
 			s.settingsWindow.Hide()
 		}
 	})
+	page := core.NewSignal(cx, "shortcuts")
 	return core.Dynamic(func(cx *core.Scope) core.Node {
 		_ = s.lang.Get()
-		return s.settingsBody(cx)
+		return s.settingsBody(cx, page)
 	})
 }
 
@@ -156,12 +159,9 @@ func (s *State) keyboardLabels() (trigger, assignment string) {
 	return s.tr("key.rightCommand"), "Option"
 }
 
-func (s *State) settingsBody(cx *core.Scope) core.Node {
+func (s *State) settingsBody(cx *core.Scope, page *core.Signal[string]) core.Node {
 	c := ui.ColorsOf(cx)
 	secondary := func() core.Color { return ui.Mix(c.Surface(), c.Text(), 0.78) }
-	// draftIgnore is the bundle field of the ignored-apps card; the
-	// assignment picker keeps its own state internally.
-	draftIgnore := core.NewSignal(cx, "")
 	loginOn := core.NewSignal(cx, false)
 	if runtime.GOOS == "darwin" {
 		desktop.LaunchAtLogin(cx, func(on bool) { cx.Post(func() { loginOn.Set(on) }) })
@@ -176,24 +176,25 @@ func (s *State) settingsBody(cx *core.Scope) core.Node {
 		}, Children: children}
 	}
 
-	permRow := func(name string, ok func() bool) core.Node {
-		return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween}, Children: []core.Node{
-			ui.Text(name, 13, ui.Regular, c.Text),
-			ui.Textf(func() string {
+	permRow := func(glyph func() *core.SVG, name string, ok func() bool) core.Node {
+		return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10, Padding: core.Symmetric(9, 10), CornerRadius: ui.RadiusControl, Background: c.Inset()}, Children: []core.Node{
+			ui.Icon(glyph, 17, c.Text),
+			core.View{Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(0)}, Children: []core.Node{wrapped(ui.Text(name, 13, ui.Medium, c.Text))}},
+			ui.Badge{TextFunc: func() string {
 				if ok() {
 					return s.tr("permissions.granted")
 				}
 				return s.tr("permissions.needed")
-			}, 12, ui.Medium, func() core.Color {
+			}, VariantFunc: func() ui.BadgeVariant {
 				if ok() {
-					return c.Accent()
+					return ui.BadgeUp
 				}
-				return c.Danger()
-			}),
+				return ui.BadgeWarn
+			}},
 		}}
 	}
 
-	behaviorRow := func(label, detail string, checked func() bool, onChange func(bool)) core.Node {
+	behaviorRow := func(glyph func() *core.SVG, label, detail string, checked func() bool, onChange func(bool)) core.Node {
 		// A switch animates the value its Checked returns, and only
 		// recomputes that when what Checked read changes. Reading a plain
 		// settings field subscribes to nothing, so the knob stayed where it
@@ -203,18 +204,12 @@ func (s *State) settingsBody(cx *core.Scope) core.Node {
 			_ = s.version.Get()
 			return checked()
 		}
-		// The label sits beside the switch; the explanation gets the whole
-		// card width on its own line, where Chinese text can break.
-		return core.View{Style: core.Style{Direction: core.Column, Gap: 6}, Children: []core.Node{
-			core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 12}, Children: []core.Node{
-				core.View{Style: core.Style{FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(0)}, Children: []core.Node{
-					wrapped(ui.Text(label, 13, ui.Regular, c.Text)),
-				}},
-				core.View{Style: core.Style{FlexShrink: 0}, Children: []core.Node{
-					ui.Switch{Label: label, Checked: live, OnChange: onChange},
-				}},
+		return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 12, Padding: core.Symmetric(9, 10), CornerRadius: ui.RadiusControl, Background: c.Inset()}, Children: []core.Node{
+			ui.Icon(glyph, 18, c.Text),
+			core.View{Style: core.Style{Gap: 3, FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(0)}, Children: []core.Node{
+				wrapped(ui.Text(label, 13, ui.Medium, c.Text)), wrapped(ui.Text(detail, 12, ui.Regular, secondary)),
 			}},
-			wrapped(ui.Text(detail, 12, ui.Regular, secondary)),
+			core.View{Style: core.Style{FlexShrink: 0}, Children: []core.Node{ui.Switch{Label: label, Checked: live, OnChange: onChange}}},
 		}}
 	}
 
@@ -223,18 +218,13 @@ func (s *State) settingsBody(cx *core.Scope) core.Node {
 	if runtime.GOOS == "linux" {
 		subtitle = "settings.subtitleLinux"
 	}
-	children := []core.Node{
-		core.View{Style: core.Style{Gap: 4}, Children: []core.Node{
-			ui.Text("rcmd-nsgo", 26, ui.Bold, c.Text),
-			wrapped(ui.Text(s.trf(subtitle, trigger), 13, ui.Regular, secondary)),
-		}},
-	}
+	var permissions []core.Node
 	if runtime.GOOS == "darwin" {
-		children = append(children, card(
-			ui.Text(s.tr("permissions.title"), 13, ui.Semibold, c.Text),
+		permissions = append(permissions, card(
+			ui.Text(s.tr("permissions.title"), 15, ui.Semibold, c.Text),
 			wrapped(ui.Text(s.tr("permissions.detail"), 12, ui.Regular, secondary)),
-			permRow(s.tr("permissions.accessibility"), func() bool { return s.permission.Get().Accessibility }),
-			permRow(s.tr("permissions.inputMonitoring"), func() bool { return s.permission.Get().InputMonitoring }),
+			permRow(lucide.Accessibility, s.tr("permissions.accessibility"), func() bool { return s.permission.Get().Accessibility }),
+			permRow(lucide.Keyboard, s.tr("permissions.inputMonitoring"), func() bool { return s.permission.Get().InputMonitoring }),
 			core.View{Style: core.Style{Direction: core.Row, Gap: 8, Wrap: core.Wrap}, Children: []core.Node{
 				ui.Button{Text: s.tr("permissions.request"), Variant: ui.ButtonPrimary, OnPress: func() {
 					s.checkPermissions(func(p helper.Permission) {
@@ -258,36 +248,36 @@ func (s *State) settingsBody(cx *core.Scope) core.Node {
 			}),
 		))
 	} else {
-		children = append(children, wrapped(ui.Textf(func() string { return s.status.Get() }, 12, ui.Regular, secondary)))
+		permissions = append(permissions, wrapped(ui.Textf(func() string { return s.status.Get() }, 12, ui.Regular, secondary)))
 	}
 	behaviors := []core.Node{
-		ui.Text(s.tr("settings.behaviour.title"), 13, ui.Semibold, c.Text),
-		behaviorRow(s.tr("behaviour.assignWithOption"), s.trf("behaviour.assignWithOptionDetail", trigger, assignment),
+		ui.Text(s.tr("settings.behaviour.title"), 15, ui.Semibold, c.Text),
+		behaviorRow(lucide.Keyboard, s.tr("behaviour.assignWithOption"), s.trf("behaviour.assignWithOptionDetail", trigger, assignment),
 			func() bool { return s.settings.AssignWithOption }, func(on bool) {
 				s.settings.AssignWithOption = on
 				s.save()
 			}),
 	}
 	if runtime.GOOS == "darwin" {
-		behaviors = append(behaviors, behaviorRow(s.tr("behaviour.cycleWindows"), s.tr("behaviour.cycleWindowsDetail"),
+		behaviors = append(behaviors, behaviorRow(lucide.Layers, s.tr("behaviour.cycleWindows"), s.tr("behaviour.cycleWindowsDetail"),
 			func() bool { return s.settings.CycleWindows }, func(on bool) {
 				s.settings.CycleWindows = on
 				s.save()
 			}))
 	}
-	behaviors = append(behaviors, behaviorRow(s.tr("behaviour.hidePanel"), s.tr("behaviour.hidePanelDetail"),
+	behaviors = append(behaviors, behaviorRow(lucide.EyeOff, s.tr("behaviour.hidePanel"), s.tr("behaviour.hidePanelDetail"),
 		func() bool { return s.settings.HidePanel }, func(on bool) {
 			s.settings.HidePanel = on
 			s.save()
 		}))
 	if runtime.GOOS == "darwin" {
-		behaviors = append(behaviors, behaviorRow(s.tr("behaviour.launchAtLogin"), s.tr("behaviour.launchAtLoginDetail"),
+		behaviors = append(behaviors, behaviorRow(lucide.Power, s.tr("behaviour.launchAtLogin"), s.tr("behaviour.launchAtLoginDetail"),
 			func() bool { return loginOn.Get() }, func(on bool) {
 				desktop.SetLaunchAtLogin(cx, on)
 				loginOn.Set(on)
 			}))
 	}
-	children = append(children, card(behaviors...))
+	general := []core.Node{card(behaviors...)}
 
 	languageButton := func(lang i18n.Lang, label string) ui.Button {
 		button := ui.Button{Text: label, Variant: ui.ButtonSecondary, OnPress: func() { s.setLanguage(string(lang)) }}
@@ -296,8 +286,10 @@ func (s *State) settingsBody(cx *core.Scope) core.Node {
 		}
 		return button
 	}
-	children = append(children, card(
-		ui.Text(s.tr("settings.language.title"), 13, ui.Semibold, c.Text),
+	general = append(general, card(
+		core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8}, Children: []core.Node{
+			ui.Icon(lucide.Languages, 17, c.Text), ui.Text(s.tr("settings.language.title"), 15, ui.Semibold, c.Text),
+		}},
 		ui.Text(s.tr("settings.language.detail"), 12, ui.Regular, secondary),
 		core.View{Style: core.Style{Direction: core.Row, Gap: 8}, Children: []core.Node{
 			languageButton(i18n.Chinese, s.tr("settings.language.chinese")),
@@ -305,136 +297,60 @@ func (s *State) settingsBody(cx *core.Scope) core.Node {
 		}},
 	))
 
-	assignCard := card(
-		ui.Text(s.tr("assign.title"), 13, ui.Semibold, c.Text),
-		core.Dynamic(func(cx *core.Scope) core.Node {
-			_ = s.version.Get() // rebuild rows after assign/remove
-			assignments := s.SortedAssignments()
-			rows := []core.Node{}
-			if len(assignments) == 0 {
-				rows = append(rows, wrapped(ui.Text(s.tr("assign.empty"), 12, ui.Regular, secondary)))
-			}
-			for _, pair := range assignments {
-				letter, bundle := pair[0], pair[1]
-				name := s.settings.Name(bundle)
-				if name == "" {
-					name = bundle
-				}
-				// The letter field is editable in place, as rcmd's
-				// assignments list is: type a new key to move the app to
-				// it, and whichever app held that key gives it up.
-				//
-				// The key typed is read from OnKeyPress rather than from
-				// the text: the caret lands wherever the click put it, so
-				// reading the edited text meant a new key could end up
-				// next to the old one.
-				keyField := editableSettingsField(cx, c, core.Input{
-					Value: func() string { return strings.ToUpper(letter) },
-					OnKeyPress: func(key string) {
-						if key == "Backspace" {
-							s.settings.RemoveAssignment(letter)
-							s.save()
-							return
-						}
-						next := lastLetter(key)
-						if next == "" || next == letter {
-							return
-						}
-						s.settings.Assign(next, bundle, name)
-						s.save()
-					},
-					Label:  s.trf("assign.editKey", name),
-					TestID: "assign-key-" + bundle,
-					Style:  core.Style{Width: core.Pt(38), TextAlign: core.TextAlignCenter},
-				})
-				rows = append(rows, core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10, Padding: core.Symmetric(4, 0)}, Children: []core.Node{
-					keyField,
-					core.View{Style: core.Style{FlexGrow: 1, Gap: 1}, Children: []core.Node{
-						ui.Text(name, 13, ui.Medium, c.Text),
-						ui.Text(bundle, 11, ui.Regular, secondary),
-					}},
-					ui.Button{Text: s.tr("common.remove"), Variant: ui.ButtonGhost, OnPress: func() {
-						s.settings.RemoveAssignment(letter)
-						s.save()
-					}},
-				}})
-			}
-			return core.View{Style: core.Style{Gap: 4}, Children: rows}
-		}),
-		s.assignPicker(cx, c, secondary),
-	)
-	children = append(children, assignCard)
-
-	ignoredCard := card(
-		ui.Text(s.tr("ignored.title"), 13, ui.Semibold, c.Text),
-		wrapped(ui.Text(s.tr("ignored.detail"), 12, ui.Regular, secondary)),
-		core.Dynamic(func(cx *core.Scope) core.Node {
-			_ = s.version.Get()
-			rows := []core.Node{}
-			if len(s.settings.Ignored) == 0 {
-				rows = append(rows, ui.Text(s.tr("ignored.empty"), 12, ui.Regular, secondary))
-			}
-			_ = s.known.Get() // rebuild with the icons a new listing brings
-			for _, bundle := range s.settings.Ignored {
-				b := bundle
-				name := s.settings.Name(b)
-				// Show the app as the picker does: its icon and name, with
-				// the bundle id under them, and the id alone only when the
-				// app has not been seen running.
-				var icon core.Node
-				if a, ok := s.knownApp(b); ok {
-					if name == "" {
-						name = a.Name
-					}
-					if a.Icon != "" {
-						if data, err := base64.StdEncoding.DecodeString(a.Icon); err == nil {
-							icon = core.Image{Source: core.ImageSource{Data: data}, Style: core.Style{Width: core.Pt(22), Height: core.Pt(22)}}
-						}
-					}
-				}
-				if name == "" {
-					name = b
-				}
-				rows = append(rows, core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10, Padding: core.Symmetric(4, 0)}, Children: []core.Node{
-					icon,
-					core.View{Style: core.Style{FlexGrow: 1, Gap: 1, MinWidth: core.Pt(0)}, Children: []core.Node{
-						ui.Text(name, 13, ui.Regular, c.Text),
-						ui.Text(b, 11, ui.Regular, secondary),
-					}},
-					ui.Button{Text: s.tr("common.remove"), Label: s.tr("common.remove") + " " + b, Variant: ui.ButtonGhost, OnPress: func() {
-						s.settings.Unignore(b)
-						s.save()
-						// Bring the app back into the picker at once.
-						s.refreshPickableApps()
-					}},
-				}})
-			}
-			return core.View{Style: core.Style{Gap: 4}, Children: rows}
-		}),
-		core.View{Style: core.Style{Direction: core.Row, Gap: 8, AlignItems: core.AlignCenter}, Children: []core.Node{
-			editableSettingsField(cx, c, core.Input{Value: draftIgnore.Get, OnChange: draftIgnore.Set, Placeholder: "com.example.app", Label: s.tr("ignored.bundleID"), TestID: "ignored-bundle", Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(0)}}),
-			ui.Button{Text: s.tr("common.ignore"), Variant: ui.ButtonSecondary, TestID: "ignore-bundle", OnPress: func() {
-				bundle := strings.TrimSpace(draftIgnore.Get())
-				if bundle == "" {
-					return
-				}
-				s.settings.Ignore(bundle)
-				s.save()
-				s.refreshPickableApps()
-				draftIgnore.Set("")
-			}},
-		}},
-	)
-	children = append(children, ignoredCard)
-
 	appLabel := "rcmd-nsgo"
 	if version := core.App().Version; version != "" {
 		appLabel += " " + version
 	}
-	children = append(children, ui.Text(s.trf("footer", appLabel), 10, ui.Regular, c.Muted))
-
-	return core.Scroll{Style: core.Style{FlexGrow: 1, Background: c.Background()}, Children: []core.Node{
-		core.View{Style: core.Style{Padding: core.All(24), Gap: 14}, Children: children},
+	nav := []core.Node{core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, Padding: core.Symmetric(8, 3), Margin: core.Edges{Bottom: 8}}, Children: []core.Node{
+		core.Image{Source: core.ImageSource{Data: icon.PNG}, Style: core.Style{Width: core.Pt(30), Height: core.Pt(30), FlexShrink: 0}, TestID: "settings-app-logo"},
+		shortcutText("rcmd-nsgo", 13, ui.Semibold, c.Text),
+	}}}
+	for _, entry := range []struct {
+		name  string
+		glyph func() *core.SVG
+	}{{"shortcuts", lucide.Keyboard}, {"general", lucide.Settings2}, {"permissions", lucide.ShieldCheck}} {
+		item := entry.name
+		if item == "permissions" && runtime.GOOS != "darwin" {
+			continue
+		}
+		nav = append(nav, ui.SidebarButton{
+			Text: s.tr("nav." + item), Icon: entry.glyph, TestID: "settings-" + item,
+			Selected: func() bool { return page.Get() == item },
+			OnPress:  func() { page.Set(item) },
+		})
+	}
+	nav = append(nav, core.View{Style: core.Style{FlexGrow: 1}}, ui.Badge{Text: trigger, Variant: ui.BadgeNeutral})
+	return core.View{Style: core.Style{Direction: core.Row, FlexGrow: 1, Background: c.Background()}, Children: []core.Node{
+		core.View{TestID: "settings-sidebar", Style: core.Style{Width: core.Pt(156), FlexShrink: 0, Background: c.Inset(), Padding: core.All(12), Gap: 5}, Children: nav},
+		core.Scroll{Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(0)}, Children: []core.Node{
+			core.Dynamic(func(cx *core.Scope) core.Node {
+				current := page.Get()
+				var sections []core.Node
+				switch current {
+				case "general":
+					sections = general
+				case "permissions":
+					sections = permissions
+				default:
+					sections = []core.Node{wrapped(ui.Text(s.trf(subtitle, trigger), 13, ui.Regular, secondary))}
+					if runtime.GOOS == "darwin" {
+						sections = append(sections, core.Show{When: func() bool {
+							p := s.permission.Get()
+							return !p.Accessibility || !p.InputMonitoring
+						}, Then: func(*core.Scope) core.Node {
+							return ui.Button{Text: s.tr("board.checkPermissions"), Variant: ui.ButtonSecondary, OnPress: func() { page.Set("permissions") }}
+						}})
+					} else {
+						sections = append(sections, permissions...)
+					}
+					sections = append(sections, core.Dynamic(s.shortcutBoard))
+				}
+				children := []core.Node{ui.Text(s.tr("page."+current), 24, ui.Bold, c.Text)}
+				children = append(children, sections...)
+				children = append(children, ui.Text(s.trf("footer", appLabel), 10, ui.Regular, c.Muted))
+				return core.View{Style: core.Style{Padding: core.All(18), Gap: 10}, Children: children}
+			}),
+		}},
 	}}
 }
 
@@ -442,200 +358,12 @@ func (s *State) settingsBody(cx *core.Scope) core.Node {
 type pickRow struct {
 	name     string
 	bundle   string
-	icon     string // base64 PNG, as the helper sends it
 	windows  int
 	assigned bool
 	letter   string // the assigned letter, or the next free one for the name
 }
 
-// assignPicker is the "add an assignment" part of the Letter
-// assignments card: a search field over the running apps and one row
-// per match. Each row's key slot is editable, so typing a key there sets
-// that app's key, and pressing the rest of the row gives it the next
-// free letter (or removes it when it already has one). The whole picker
-// reacts to saves, so it never needs the window rebuilt.
-func (s *State) assignPicker(cx *core.Scope, c ui.Colors, secondary func() core.Color) core.Node {
-	query := core.NewSignal(cx, "")
-	note := core.NewSignal(cx, "")
-	rows := core.NewMemoFunc(cx, func() []pickRow {
-		_ = s.version.Get() // re-run when an assignment saves
-		return suggestRows(s.PickableApps(), s.settings, query.Get())
-	}, func(x, y []pickRow) bool {
-		if len(x) != len(y) {
-			return false
-		}
-		for i := range x {
-			if x[i] != y[i] {
-				return false
-			}
-		}
-		return true
-	})
-
-	help := wrapped(ui.Text(s.tr("assign.help"), 12, ui.Regular, secondary))
-	searchLabel := s.tr("assign.search")
-	fieldRow := core.View{Style: core.Style{Direction: core.Row, Gap: 8, AlignItems: core.AlignCenter}, Children: []core.Node{
-		editableSettingsField(cx, c, core.Input{Value: query.Get, OnChange: query.Set, Placeholder: searchLabel, Label: searchLabel, TestID: "assign-search", Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(0)}}),
-		ui.Button{Text: s.tr("common.refresh"), Variant: ui.ButtonGhost, OnPress: s.refreshPickableApps},
-	}}
-	empty := core.Dynamic(func(*core.Scope) core.Node {
-		if len(rows.Get()) == 0 {
-			return ui.Text(s.tr("assign.noMatch"), 12, ui.Regular, secondary)
-		}
-		return core.Group(nil)
-	})
-
-	return core.View{Style: core.Style{Gap: 8}, Children: []core.Node{
-		help,
-		fieldRow,
-		empty,
-		// A plain column, not a scroll of its own: the window already
-		// scrolls, and a nested one kept its rows from taking clicks, so
-		// neither the key slots nor their buttons worked.
-		core.View{Style: core.Style{Gap: 2}, Children: []core.Node{
-			core.Each(rows.Get, func(r pickRow) string { return r.bundle }, func(cx *core.Scope, item func() pickRow, index func() int) core.Node {
-				return core.Dynamic(func(cx *core.Scope) core.Node { return s.pickableRow(cx, c, item, note) })
-			}),
-		}},
-		noteView(note, c),
-	}}
-}
-
-// noteView shows what the picker last did, beside it rather than in the
-// permissions card the shared status lands in.
-func noteView(note *core.Signal[string], c ui.Colors) core.Node {
-	return core.Dynamic(func(*core.Scope) core.Node {
-		if v := note.Get(); v != "" {
-			return ui.Text(v, 11, ui.Medium, c.Accent)
-		}
-		return core.Group(nil)
-	})
-}
-
-// pickableRow is one app in the assign picker. Its key slot edits that
-// app's key directly; pressing the rest of the row assigns the next
-// free letter, or removes a key the app already has.
-func (s *State) pickableRow(cx *core.Scope, c ui.Colors, item func() pickRow, note *core.Signal[string]) core.Node {
-	r := item()
-	press := func() {
-		r := item()
-		// Pressing a row that has a key removes it; an unassigned row gets
-		// the next free letter of its name.
-		if r.assigned {
-			s.settings.RemoveAssignment(r.letter)
-			s.save()
-			note.Set(s.trf("assign.removed", strings.ToUpper(r.letter), r.name))
-			return
-		}
-		used := s.AssignNext("", r.bundle, r.name)
-		if used == "" {
-			note.Set(s.tr("assign.noKeysLeft"))
-			return
-		}
-		note.Set(s.trf("assign.set", strings.ToUpper(used), r.name))
-	}
-
-	var icon core.Node
-	if r.icon != "" {
-		if data, err := base64.StdEncoding.DecodeString(r.icon); err == nil {
-			icon = core.Image{Source: core.ImageSource{Data: data}, Style: core.Style{Width: core.Pt(22), Height: core.Pt(22)}}
-		}
-	}
-
-	// The key slot shows the assigned letter, or the one the app would
-	// get; typing into it sets that key, and Backspace removes it.
-	keySlot := editableSettingsField(cx, c, core.Input{
-		Value: func() string {
-			if r.assigned {
-				return strings.ToUpper(r.letter)
-			}
-			return ""
-		},
-		Placeholder: strings.ToUpper(r.letter),
-		OnKeyPress: func(key string) {
-			r := item()
-			if key == "Backspace" {
-				if r.assigned {
-					s.settings.RemoveAssignment(r.letter)
-					s.save()
-					note.Set(s.trf("assign.removed", strings.ToUpper(r.letter), r.name))
-				}
-				return
-			}
-			next := lastLetter(key)
-			if next == "" {
-				return
-			}
-			if r.assigned && next == r.letter {
-				return
-			}
-			s.settings.Assign(next, r.bundle, r.name)
-			s.save()
-			note.Set(s.trf("assign.set", strings.ToUpper(next), r.name))
-		},
-		Label:  s.trf("assign.editKey", r.name),
-		TestID: "pick-key-" + r.bundle,
-		Style:  core.Style{Width: core.Pt(40), TextAlign: core.TextAlignCenter, FontWeight: core.FontWeightMedium},
-	})
-
-	// The row is not pressable itself: a press over the key slot has to
-	// reach it, or the slot can never take a key. The action is a button
-	// of its own, which also says which way the press will go.
-	actionText := s.tr("assign.assign")
-	if r.assigned {
-		actionText = s.tr("assign.removeHint")
-	}
-	// The label names the app too, so assistive technology (and an agent
-	// driving the window) can tell the rows' buttons apart.
-	action := ui.Button{Text: actionText, Label: actionText + " " + r.name, Variant: ui.ButtonGhost, OnPress: press}
-	// Ignoring takes the app out of the switcher and puts it in the list
-	// below, where it can be brought back.
-	ignore := ui.Button{Text: s.tr("common.ignore"), Label: s.tr("common.ignore") + " " + r.name, Variant: ui.ButtonGhost, OnPress: func() {
-		r := item()
-		s.settings.Ignore(r.bundle)
-		s.save()
-		s.refreshPickableApps()
-		note.Set(s.trf("assign.ignored", r.name))
-	}}
-	tail := core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4}, Children: []core.Node{
-		keySlot,
-		action,
-		ignore,
-	}}
-	path := ui.Textf(func() string {
-		if r.windows > 1 {
-			return fmt.Sprintf("%s · %s", r.bundle, s.trf("switcher.windows", r.windows))
-		}
-		return r.bundle
-	}, 11, ui.Regular, func() core.Color { return ui.Mix(c.Inset(), c.Text(), 0.78) })
-	path.MaxLines = 1
-	path.EllipsizeMode = core.EllipsizeTail
-	return core.View{
-		StyleFunc: func() core.Style {
-			base := core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10, Padding: core.Symmetric(6, 8), CornerRadius: 8,
-				Background: c.Inset(), BorderWidth: 1, BorderColor: c.Border()}
-			if r.assigned {
-				// Having a key is a lasting state, not a selection: a wash
-				// and a rim say so, where the accent fill used to shout it
-				// and made the row's own text hard to read.
-				base.Background = ui.Mix(c.Inset(), c.Accent(), 0.08)
-				base.BorderColor = ui.Alpha(c.Accent(), 0.45)
-			}
-			return base
-		},
-		Children: []core.Node{
-			icon,
-			core.View{Style: core.Style{FlexGrow: 1, Gap: 1, MinWidth: core.Pt(0)}, Children: []core.Node{
-				ui.Text(r.name, 13, ui.Regular, c.Text),
-				path,
-			}},
-			tail,
-		},
-	}
-}
-
-// SwitcherView is the overlay the trigger key shows. Switching the
-// language builds it again, so its text follows at once.
+// SwitcherView renders the panel shown while the trigger is held.
 func (s *State) SwitcherView(cx *core.Scope) core.Node {
 	return core.Dynamic(func(cx *core.Scope) core.Node {
 		_ = s.lang.Get()
@@ -800,7 +528,7 @@ func suggestRows(apps []helper.App, settings model.Settings, query string) []pic
 		if a.BundleID == "" {
 			continue
 		}
-		r := pickRow{name: a.Name, bundle: a.BundleID, icon: a.Icon, windows: a.Windows}
+		r := pickRow{name: a.Name, bundle: a.BundleID, windows: a.Windows}
 		if l, ok := assigned[a.BundleID]; ok {
 			r.assigned, r.letter = true, l
 		} else {

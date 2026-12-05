@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"image"
 	"os"
 	"strings"
 	"sync/atomic"
@@ -16,6 +17,7 @@ type x11Desktop struct {
 	conn                                *xgb.Conn
 	root                                xproto.Window
 	activeWindow, clientList, windowPID xproto.Atom
+	windowIcon                          xproto.Atom
 	lastEvent                           atomic.Uint32
 }
 
@@ -32,6 +34,7 @@ func newDesktopBackend() (desktopBackend, error) {
 		"_NET_ACTIVE_WINDOW":        &x.activeWindow,
 		"_NET_CLIENT_LIST_STACKING": &x.clientList,
 		"_NET_WM_PID":               &x.windowPID,
+		"_NET_WM_ICON":              &x.windowIcon,
 	} {
 		reply, err := xproto.InternAtom(conn, false, uint16(len(name)), name).Reply()
 		if err != nil {
@@ -177,4 +180,53 @@ func (x *x11Desktop) focus(id uintptr) error {
 		Data: xproto.ClientMessageDataUnionData32New([]uint32{2, x.lastEvent.Load(), 0, 0, 0}),
 	}
 	return xproto.SendEventChecked(x.conn, false, x.root, xproto.EventMaskSubstructureRedirect|xproto.EventMaskSubstructureNotify, string(message.Bytes())).Check()
+}
+
+func (x *x11Desktop) appIcon(w nativeWindow) string {
+	reply, err := xproto.GetProperty(x.conn, false, xproto.Window(w.id), x.windowIcon, xproto.AtomCardinal, 0, 262144).Reply()
+	if err != nil || reply == nil || reply.Format != 32 || reply.Type != xproto.AtomCardinal {
+		return ""
+	}
+	if img := decodeX11Icon(reply.Value); img != nil {
+		return encodeAppIcon(img)
+	}
+	return ""
+}
+
+// EWMH stores a series of width, height and row-major ARGB pixels.
+func decodeX11Icon(data []byte) *image.NRGBA {
+	const target = 48
+	var best []byte
+	var width, height uint32
+	for len(data) >= 8 {
+		w, h := xgb.Get32(data), xgb.Get32(data[4:])
+		data = data[8:]
+		pixels := uint64(w) * uint64(h)
+		if w == 0 || h == 0 || pixels > uint64(len(data)/4) {
+			break
+		}
+		size, current := max(w, h), max(width, height)
+		if best == nil || current < target && size > current || size >= target && size < current {
+			best, width, height = data[:int(pixels)*4], w, h
+		}
+		data = data[int(pixels)*4:]
+	}
+	if best == nil {
+		return nil
+	}
+	longest := max(width, height)
+	w, h := int(width), int(height)
+	if longest > target {
+		w = max(1, int(uint64(width)*target/uint64(longest)))
+		h = max(1, int(uint64(height)*target/uint64(longest)))
+	}
+	img := image.NewNRGBA(image.Rect(0, 0, w, h))
+	for y := 0; y < h; y++ {
+		for x := 0; x < w; x++ {
+			source := (y*int(height)/h)*int(width) + x*int(width)/w
+			argb := xgb.Get32(best[source*4:])
+			copy(img.Pix[y*img.Stride+x*4:], []byte{byte(argb >> 16), byte(argb >> 8), byte(argb), byte(argb >> 24)})
+		}
+	}
+	return img
 }

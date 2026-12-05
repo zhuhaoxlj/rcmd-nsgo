@@ -637,6 +637,18 @@ func handle(_ request: [String: Any], receivedAt: DispatchTime) {
     var failure = ""
 
     switch action {
+    case "savedAppIcons":
+        var icons: [String: String] = [:]
+        for bundle in payload["bundles"] as? [String] ?? [] {
+            if let cached = iconCache[bundle] {
+                icons[bundle] = cached
+            } else if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundle),
+                      let encoded = iconBase64(NSWorkspace.shared.icon(forFile: url.path)) {
+                iconCache[bundle] = encoded
+                icons[bundle] = encoded
+            }
+        }
+        result = icons
     case "apps":
         let icons = payload["icons"] as? Bool ?? true
         let counts = payload["counts"] as? Bool ?? true

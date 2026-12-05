@@ -3,10 +3,15 @@
 package helper
 
 import (
+	"bytes"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"image"
+	"image/png"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 )
@@ -20,6 +25,15 @@ type desktopBackend interface {
 	listen(func(Event)) error
 	windows() ([]nativeWindow, error)
 	focus(uintptr) error
+	appIcon(nativeWindow) string
+}
+
+func encodeAppIcon(img image.Image) string {
+	var pngBytes bytes.Buffer
+	if png.Encode(&pngBytes, img) != nil {
+		return ""
+	}
+	return base64.StdEncoding.EncodeToString(pngBytes.Bytes())
 }
 
 // queueKeyboardEvents decouples native input dispatch from stdout. Only
@@ -73,8 +87,11 @@ func RunChild() bool {
 			ID      uint64
 			Action  string
 			Payload struct {
-				Bundle string
-				Index  int
+				Bundle  string
+				Index   int
+				Icons   bool
+				HoldID  uint64
+				Bundles []string
 			}
 		}
 		if decoder.Decode(&request) != nil {
@@ -82,8 +99,19 @@ func RunChild() bool {
 		}
 		var result any
 		err := setupErr
-		if err == nil {
-			result, err = desktopRequest(backend, request.Action, request.Payload.Bundle, request.Payload.Index)
+		if err == nil && request.Action == "savedAppIcons" {
+			icons := map[string]string{}
+			if runtime.GOOS == "windows" {
+				for _, id := range request.Payload.Bundles {
+					if icon := backend.appIcon(nativeWindow{app: App{BundleID: id}}); icon != "" {
+						icons[id] = icon
+					}
+				}
+			}
+			result = icons
+		} else if err == nil {
+			// Settings needs icons, but shortcut holds stay on the fast path.
+			result, err = desktopRequest(backend, request.Action, request.Payload.Bundle, request.Payload.Index, request.Payload.Icons && request.Payload.HoldID == 0)
 		}
 		if err != nil {
 			emit(map[string]any{"id": request.ID, "ok": false, "error": err.Error()})
@@ -93,7 +121,7 @@ func RunChild() bool {
 	}
 }
 
-func desktopRequest(backend desktopBackend, action, bundle string, index int) (any, error) {
+func desktopRequest(backend desktopBackend, action, bundle string, index int, icons bool) (any, error) {
 	switch action {
 	case "permissions":
 		return Permission{Accessibility: true, InputMonitoring: true}, nil
@@ -134,10 +162,16 @@ func desktopRequest(backend desktopBackend, action, bundle string, index int) (a
 		if position, seen := positions[app.BundleID]; seen {
 			apps[position].Windows++
 			apps[position].Active = apps[position].Active || app.Active
+			if icons && apps[position].Icon == "" {
+				apps[position].Icon = backend.appIcon(window)
+			}
 			continue
 		}
 		positions[app.BundleID] = len(apps)
 		app.Windows, app.WindowsKnown = 1, true
+		if icons {
+			app.Icon = backend.appIcon(window)
+		}
 		apps = append(apps, app)
 	}
 	return apps, nil

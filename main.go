@@ -6,6 +6,7 @@ package main
 import (
 	"github.com/nsgo-dev/nsgo"
 	"github.com/nsgo-dev/nsgo/core"
+	"runtime"
 
 	"github.com/mark/rcmd-nsgo/internal/app"
 	"github.com/mark/rcmd-nsgo/internal/helper"
@@ -13,6 +14,10 @@ import (
 
 func main() {
 	if helper.RunChild() {
+		return
+	}
+	if runtime.GOOS == "linux" {
+		nsgo.Run(App, nsgo.WindowSize(1040, 640))
 		return
 	}
 	nsgo.Run(App, nsgo.HideDock())

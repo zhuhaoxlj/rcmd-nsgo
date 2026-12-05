@@ -50,11 +50,13 @@ func TestSettingsInputContrast(t *testing.T) {
 			app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 				cx.SetSubtreeAppearance(test.appearance)
 				s := New(cx)
-				s.pickable.Set([]helper.App{{Name: "Chrome", BundleID: "chrome", Windows: 1}})
 				return s.SettingsView(cx)
 			}, nsgotest.Size(680, 760))
 
-			for _, id := range []string{"assign-search", "pick-key-chrome", "ignored-bundle"} {
+			for _, id := range []string{"assign-search", "ignored-bundle"} {
+				if id == "ignored-bundle" {
+					app.Press("id:board-filter-ignored")
+				}
 				app.Press("id:" + id + "-display")
 				selector := "id:" + id
 				field := app.Find(selector)
@@ -68,61 +70,134 @@ func TestSettingsInputContrast(t *testing.T) {
 	}
 }
 
-func TestAssignmentKeyEditorsMountOnlyWhileEditing(t *testing.T) {
+func TestShortcutBoardUsesWindowAppearanceAndEqualTiles(t *testing.T) {
+	for _, appearance := range []core.Appearance{core.AppearanceLight, core.AppearanceDark} {
+		app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+			cx.SetSubtreeAppearance(appearance)
+			return New(cx).SettingsView(cx)
+		}, nsgotest.Size(1040, 640))
+		first := app.Find("id:shortcut-key-a")
+		last := app.Find("id:shortcut-key-z")
+		if diff := first.Frame.Size.Width - last.Frame.Size.Width; diff < -1 || diff > 1 {
+			t.Fatalf("last row tile width = %v, first row width = %v", last.Frame.Size.Width, first.Frame.Size.Width)
+		}
+		for _, tile := range []*nsgotest.View{first, last} {
+			for _, child := range []*nsgotest.View{tile.Children[0].Children[0], tile.Children[1].Children[0]} {
+				if ratio := textContrast(child.TextStyle.Color, tile.Style.Background); ratio < 4.5 {
+					t.Errorf("tile text contrast = %.2f:1 in %v", ratio, appearance)
+				}
+			}
+		}
+		red, _, _, _ := app.Find("id:shortcut-board").Style.Background.Components()
+		if (red > 0.5) != (appearance == core.AppearanceLight) {
+			t.Errorf("board background does not follow appearance %v", appearance)
+		}
+	}
+}
+
+func TestShortcutBoardDisplaysAvailableIcons(t *testing.T) {
+	const png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aN1sAAAAASUVORK5CYII="
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		s := New(cx)
+		s.settings.Assign("w", "wechat", "微信")
+		s.settings.Assign("e", "editor", "Editor")
+		s.settings.Assign("b", "browser", "Browser")
+		s.known.Set([]helper.App{{BundleID: "wechat", Name: "微信", Icon: png}})
+		s.settingsIcons.Set(map[string]string{"editor": png})
+		return s.SettingsView(cx)
+	}, nsgotest.Size(1040, 640))
+	app.Find("id:shortcut-icon-w")
+	app.Find("id:shortcut-icon-e")
+	app.Find("id:shortcut-icon-b-fallback")
+	app.Find("id:settings-app-logo")
+	if len(app.QueryMounted("id:shortcut-icon-a")) != 0 {
+		t.Fatal("empty keys should not show an application icon")
+	}
+	app.Press("id:board-filter-bound")
+	app.Find("id:shortcut-list-icon-wechat")
+	app.Find("id:shortcut-list-icon-editor")
+	app.Press("id:shortcut-app-editor")
+	app.Find("id:shortcut-detail-icon")
+}
+
+func TestShortcutBoardAssignsAndProtectsExistingKeys(t *testing.T) {
 	var state *State
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		state = New(cx)
 		state.settings.Assign("w", "wechat", "WeChat")
-		state.pickable.Set([]helper.App{
+		state.known.Set([]helper.App{
 			{Name: "WeChat", BundleID: "wechat"},
 			{Name: "Browser", BundleID: "browser"},
 		})
 		return state.SettingsView(cx)
 	}, nsgotest.Size(680, 760))
 
-	for _, id := range []string{"assign-key-wechat", "pick-key-wechat", "pick-key-browser"} {
-		app.Find("id:" + id + "-display")
-		if len(app.QueryMounted("id:"+id)) != 0 {
-			t.Fatalf("%s mounted a text editor before editing", id)
-		}
-	}
-	app.Press("id:pick-key-browser-display")
-	if field := app.Find("id:pick-key-browser"); !field.Focused {
-		t.Fatal("the slot should focus its editor when pressed")
-	}
-	app.Press("id:assign-search-display")
-	if len(app.QueryMounted("id:pick-key-browser")) != 0 {
-		t.Fatal("the editor should unmount on blur")
-	}
-	app.Press("id:pick-key-browser-display")
-	app.KeyPress("id:pick-key-browser", "x")
+	app.Press("id:shortcut-key-x")
+	app.Press("id:shortcut-app-browser")
 	if got := state.settings.Assignments["x"]; got != "browser" {
 		t.Fatalf("pickable app binding = %q, want browser", got)
 	}
-	app.Press("id:assign-key-wechat-display")
-	app.KeyPress("id:assign-key-wechat", "Backspace")
-	if got := state.settings.Assignments["w"]; got != "" {
-		t.Fatalf("Backspace left a binding for w: %q", got)
+	app.Press("id:shortcut-key-w")
+	app.Press("id:shortcut-edit")
+	if field := app.Find("id:shortcut-letter-editor"); !field.Focused {
+		t.Fatal("changing a key should focus the editor")
 	}
+	app.KeyPress("id:shortcut-letter-editor", "x")
+	if state.settings.Assignments["x"] != "browser" || state.settings.Assignments["w"] != "wechat" {
+		t.Fatal("an occupied key should not overwrite either binding")
+	}
+	app.Press("id:shortcut-remove")
+	if got := state.settings.Assignments["w"]; got != "" {
+		t.Fatalf("Remove left a binding for w: %q", got)
+	}
+}
+
+func TestShortcutBoardUnifiesRunningAndSavedApps(t *testing.T) {
+	var state *State
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		state = New(cx)
+		state.settings.Assign("w", "wechat", "微信")
+		state.settings.Assign("0", "archive", "Archive")
+		state.known.Set([]helper.App{{Name: "微信", BundleID: "wechat"}, {Name: "微信", BundleID: "wechat"}})
+		return state.SettingsView(cx)
+	}, nsgotest.Size(680, 760))
+	app.Press("id:board-filter-bound")
+	if got := len(app.QueryMounted("id:shortcut-app-wechat")); got != 1 {
+		t.Fatalf("running and assigned app appears %d times, want once", got)
+	}
+	app.Find("id:shortcut-app-archive")
+	app.Press("id:board-filter-all")
+	app.Press("id:board-key-group")
+	app.Press("id:shortcut-key-0")
+	app.Press("id:shortcut-ignore")
+	app.Press("id:shortcut-key-0")
+	app.Press("id:shortcut-restore")
+	if state.settings.IsIgnored("archive") || state.settings.Assignments["0"] != "archive" {
+		t.Fatal("restoring an ignored app should preserve its saved binding")
+	}
+	app.Press("id:settings-general")
+	app.Find("role:switch 快捷分配字母")
 }
 
 func TestSettingsTextFieldsPreserveDraftsWhileUnmounted(t *testing.T) {
 	var state *State
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		state = New(cx)
-		state.pickable.Set([]helper.App{{Name: "Browser", BundleID: "browser"}, {Name: "Chat", BundleID: "chat"}})
+		state.known.Set([]helper.App{{Name: "Browser", BundleID: "browser"}, {Name: "Chat", BundleID: "chat"}})
 		return state.SettingsView(cx)
 	}, nsgotest.Size(680, 760))
 
-	app.Find("text:com.example.app")
 	if len(app.QueryMounted("id:ignored-bundle")) != 0 || len(app.QueryMounted("id:assign-search")) != 0 {
 		t.Fatal("idle settings fields should not mount native editors")
 	}
 	app.Press("id:assign-search-display")
 	app.Type("id:assign-search", "Browser")
-	if len(app.QueryMounted("id:pick-key-chat-display")) != 0 {
+	app.Find("id:shortcut-app-browser")
+	if len(app.QueryMounted("id:shortcut-app-chat")) != 0 {
 		t.Fatal("typing should filter the app list")
 	}
+	app.Press("id:board-filter-ignored")
+	app.Find("text:com.example.app")
 	app.Press("id:ignored-bundle-display")
 	app.Type("id:ignored-bundle", "com.example.test")
 	app.Press("id:assign-search-display")

@@ -253,6 +253,13 @@ func (b *Bridge) Call(action string, payload any, out any) error {
 // and window counts.
 func (b *Bridge) Apps() ([]App, error) { return b.apps(true, true, 0) }
 
+// SavedAppIcons looks up icons for saved apps with no current window.
+func (b *Bridge) SavedAppIcons(bundles []string) (map[string]string, error) {
+	var icons map[string]string
+	err := b.Call("savedAppIcons", map[string]any{"bundles": bundles}, &icons)
+	return icons, err
+}
+
 // SwitcherApps associates a refresh with its keyboard hold. Blind switching
 // skips icons and window counts.
 func (b *Bridge) SwitcherApps(light bool, holdID uint64) ([]App, error) {
