@@ -322,7 +322,9 @@ func (s *State) settingsBody(cx *core.Scope, page *core.Signal[string]) core.Nod
 		})
 	}
 	nav = append(nav, core.View{Style: core.Style{FlexGrow: 1}}, ui.Badge{Text: trigger, Variant: ui.BadgeNeutral})
-	return core.View{Style: core.Style{Direction: core.Row, FlexGrow: 1, Background: c.Background()}, Children: []core.Node{
+	// Let the settings shell shrink to the window so the scroll viewport
+	// stays bounded when the shortcut picker grows below the key grid.
+	return core.View{Style: core.Style{Direction: core.Row, FlexGrow: 1, FlexShrink: 1, MinHeight: core.Pt(0), Background: c.Background()}, Children: []core.Node{
 		core.View{TestID: "settings-sidebar", Style: core.Style{Width: core.Pt(156), FlexShrink: 0, Background: c.Inset(), Padding: core.All(12), Gap: 5}, Children: nav},
 		core.Scroll{Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(0)}, Children: []core.Node{
 			core.Dynamic(func(cx *core.Scope) core.Node {

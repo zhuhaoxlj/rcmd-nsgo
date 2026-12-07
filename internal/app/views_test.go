@@ -1,6 +1,7 @@
 package app
 
 import (
+	"fmt"
 	"math"
 	"testing"
 
@@ -164,6 +165,34 @@ func TestShortcutBoardAssignsAndProtectsExistingKeys(t *testing.T) {
 	app.Press("id:shortcut-remove")
 	if got := state.settings.Assignments["w"]; got != "" {
 		t.Fatalf("Remove left a binding for w: %q", got)
+	}
+}
+
+func TestShortcutPickerScrollsToLastApp(t *testing.T) {
+	var state *State
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		state = New(cx)
+		var apps []helper.App
+		for i := range 30 {
+			name := fmt.Sprintf("App %02d", i)
+			apps = append(apps, helper.App{Name: name, BundleID: fmt.Sprintf("app-%02d", i)})
+		}
+		state.known.Set(apps)
+		return state.SettingsView(cx)
+	}, nsgotest.Size(1040, 640))
+
+	app.Press("id:shortcut-key-m")
+	const last = "id:shortcut-app-app-29"
+	const scrollToEnd = 2400
+	app.Scroll("id:shortcut-board", scrollToEnd)
+	app.Find(last)
+	app.Scroll("id:shortcut-board", -scrollToEnd)
+	app.Find("id:shortcut-key-m")
+	app.Resize(820, 500)
+	app.Scroll("id:shortcut-board", scrollToEnd)
+	app.Press(last)
+	if got := state.settings.Assignments["m"]; got != "app-29" {
+		t.Fatalf("binding for m = %q, want app-29", got)
 	}
 }
 
