@@ -13,6 +13,7 @@ import AppKit
 import ApplicationServices
 import Carbon
 import Foundation
+import IOKit
 import os
 
 // Unified logging keeps diagnostics separate from the JSON protocol on stdout.
@@ -70,6 +71,51 @@ func requestPermissions() {
 
 // MARK: - Keyboard
 
+let keyboardDiagnostics = DispatchQueue(label: "dev.mark.rcmdnsgo.keyboard-diagnostics", qos: .userInitiated)
+
+// macOS exposes whether Secure Input is enabled through Carbon. The console
+// session's registry metadata may also report the owning PID, but the key
+// is undocumented and can be absent even when Secure Input is enabled.
+func secureInputOwnerPID() -> pid_t? {
+    let root = IORegistryGetRootEntry(kIOMainPortDefault)
+    guard root != IO_OBJECT_NULL else { return nil }
+    defer { IOObjectRelease(root) }
+    guard let sessions = IORegistryEntryCreateCFProperty(root, "IOConsoleUsers" as CFString, kCFAllocatorDefault, 0)?
+        .takeRetainedValue() as? [[String: Any]] else { return nil }
+    let session = sessions.first {
+        $0["kCGSSessionOnConsoleKey"] as? Bool == true &&
+            $0["kCGSSessionUserIDKey"] as? UInt32 == getuid()
+    }
+    guard let pid = session?["kCGSSessionSecureInputPID"] as? pid_t, pid > 0 else { return nil }
+    return pid
+}
+
+func processName(_ pid: pid_t) -> String? {
+    var buffer = [CChar](repeating: 0, count: Int(MAXPATHLEN))
+    let length = proc_name(pid, &buffer, UInt32(buffer.count))
+    guard length > 0 else { return nil }
+    return String(validatingUTF8: buffer)
+}
+
+func logKeyboardContext(hold: UInt64, phase: String) {
+    let requestedAt = DispatchTime.now()
+    // Keep process and registry lookups off the event tap and stdout queues.
+    keyboardDiagnostics.async {
+        let delay = elapsedMicroseconds(since: requestedAt)
+        let front = NSWorkspace.shared.frontmostApplication
+        let frontBundle = front?.bundleIdentifier ?? "unknown"
+        let frontName = front?.localizedName ?? "unknown"
+        let secureBeforeLookup = IsSecureEventInputEnabled()
+        let reportedPID = secureBeforeLookup ? secureInputOwnerPID() : nil
+        let secureAfterLookup = IsSecureEventInputEnabled()
+        let ownerPID = secureAfterLookup ? reportedPID : nil
+        let owner = ownerPID.flatMap { NSRunningApplication(processIdentifier: $0) }
+        let ownerBundle = owner?.bundleIdentifier ?? "unknown"
+        let ownerName = owner?.localizedName ?? ownerPID.flatMap { processName($0) } ?? "unknown"
+        switchLog.notice("keyboard_context hold=\(hold) phase=\(phase, privacy: .public) sampleDelayUs=\(delay) frontPID=\(front?.processIdentifier ?? 0) frontBundle=\(frontBundle, privacy: .public) frontName=\(frontName, privacy: .public) secureInputAtSample=\(secureAfterLookup) secureInputChangedDuringLookup=\(secureBeforeLookup != secureAfterLookup) ownerPID=\(ownerPID ?? 0) ownerBundle=\(ownerBundle, privacy: .public) ownerName=\(ownerName, privacy: .public)")
+    }
+}
+
 var holding = false
 var holdID: UInt64 = 0
 var rightShift = false
@@ -103,6 +149,9 @@ func setHolding(_ down: Bool, source: String, eventTimestamp: UInt64? = nil) {
         capturedKeyDowns = 0
         secureInputAtHoldBegin = IsSecureEventInputEnabled()
         switchLog.notice("hold_begin hold=\(holdID) source=\(source, privacy: .public)")
+        if secureInputAtHoldBegin {
+            logKeyboardContext(hold: holdID, phase: "begin")
+        }
         sendKeyboardEvent("hold", ["on": true, "holdID": holdID])
     } else if !down && holding {
         let releasedAt = unixMicroseconds()
@@ -113,7 +162,9 @@ func setHolding(_ down: Bool, source: String, eventTimestamp: UInt64? = nil) {
         switchLog.notice("release hold=\(holdID) source=\(source, privacy: .public) eventAgeUs=\(eventAge) capturedKeyDowns=\(capturedKeyDowns)")
         if capturedKeyDowns == 0 {
             let tapEnabled = eventTap.map { CGEvent.tapIsEnabled(tap: $0) } ?? false
-            switchLog.notice("hold_no_key_down hold=\(holdID) secureInputAtBegin=\(secureInputAtHoldBegin) secureInputAtRelease=\(IsSecureEventInputEnabled()) tapEnabled=\(tapEnabled)")
+            let secureInputAtRelease = IsSecureEventInputEnabled()
+            switchLog.notice("hold_no_key_down hold=\(holdID) secureInputAtBegin=\(secureInputAtHoldBegin) secureInputAtRelease=\(secureInputAtRelease) tapEnabled=\(tapEnabled)")
+            logKeyboardContext(hold: holdID, phase: "release")
         }
     }
 }
