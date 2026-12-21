@@ -1,6 +1,7 @@
 package app
 
 import (
+	"runtime"
 	"testing"
 
 	"github.com/nsgo-dev/nsgo/core"
@@ -166,6 +167,9 @@ func TestKeyCapLabel(t *testing.T) {
 }
 
 func TestKeyboardPageRendersCapturedDiagram(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		t.Skip("keyboard settings page is only available on macOS")
+	}
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		s := New(cx)
 		s.captureKeys.Set([]int{0x04, 0x05, 0x2C, 0xE0, 0xE1, 0xE2, 0xE3, 0xE4, 0xE5, 0xE6})
@@ -193,6 +197,9 @@ func TestRemapDiagramLabels(t *testing.T) {
 }
 
 func TestKeyboardDiagramShowsRemapWhenEnabled(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		t.Skip("keyboard settings page is only available on macOS")
+	}
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		s := New(cx)
 		s.settings.KeyboardRemap = true
