@@ -17,6 +17,7 @@ import (
 
 	"github.com/mark/rcmd-nsgo/internal/helper"
 	"github.com/mark/rcmd-nsgo/internal/i18n"
+	"github.com/mark/rcmd-nsgo/internal/keymap"
 	"github.com/mark/rcmd-nsgo/internal/model"
 )
 
@@ -68,6 +69,15 @@ type State struct {
 	settingsIcons *core.Signal[map[string]string]
 	// lang follows settings.Language, so views rebuild when it changes.
 	lang *core.Signal[string]
+	// remapNote reports the result of the last keyboard remap toggle.
+	remapNote *core.Signal[string]
+	// captureOn, captureKeys and captureNote drive the key capture card.
+	captureOn   *core.Signal[bool]
+	captureKeys *core.Signal[[]int]
+	captureNote *core.Signal[string]
+	// labelTarget is the usage picked in the diagram for manual labelling.
+	labelTarget *core.Signal[int]
+	labelDraft  *core.Signal[string]
 
 	bridge         *helper.Bridge
 	panel          *desktop.Window
@@ -114,6 +124,12 @@ func New(cx *core.Scope) *State {
 	s.known = core.NewSignalFunc(cx, []helper.App{}, nil)
 	s.settingsIcons = core.NewSignalFunc(cx, map[string]string{}, nil)
 	s.lang = core.NewSignal(cx, string(i18n.Normalize(s.settings.Language)))
+	s.remapNote = core.NewSignal(cx, "")
+	s.captureOn = core.NewSignal(cx, false)
+	s.captureKeys = core.NewSignalFunc(cx, []int{}, slices.Equal)
+	s.captureNote = core.NewSignal(cx, "")
+	s.labelTarget = core.NewSignal(cx, 0)
+	s.labelDraft = core.NewSignal(cx, "")
 	return s
 }
 
@@ -137,9 +153,48 @@ func (s *State) setLanguage(v string) {
 	s.lang.Set(string(next))
 }
 
+// setKeyboardRemap turns the hidutil modifier remap on or off and keeps
+// the saved setting in step with what hidutil actually accepted.
+func (s *State) setKeyboardRemap(on bool) {
+	if s.settings.KeyboardRemap == on {
+		return
+	}
+	s.settings.KeyboardRemap = on
+	s.save()
+	s.remapNote.Set("")
+	go func() {
+		err := keymap.Apply(on)
+		s.cx.Post(func() {
+			if err != nil {
+				s.settings.KeyboardRemap = !on
+				s.save()
+				s.remapNote.Set(s.trf("keymap.failed", err))
+				return
+			}
+			if on {
+				s.remapNote.Set(s.tr("keymap.applied"))
+			} else {
+				s.remapNote.Set(s.tr("keymap.cleared"))
+			}
+		})
+	}()
+}
+
 // Start opens the app's surfaces and begins listening to the helper.
 func (s *State) Start() {
 	cx := s.cx
+	if runtime.GOOS == "darwin" && s.settings.KeyboardRemap {
+		go func() {
+			err := keymap.Apply(true)
+			s.cx.Post(func() {
+				if err != nil {
+					s.remapNote.Set(s.trf("keymap.failed", err))
+					return
+				}
+				s.remapNote.Set(s.tr("keymap.applied"))
+			})
+		}()
+	}
 	s.panel = desktop.OpenPanel(cx, desktop.PanelOptions{
 		Width: 760, Height: 500, NoActivate: true,
 	}, func(cx *core.Scope) core.Node { return s.SwitcherView(cx) })
@@ -263,6 +318,8 @@ func (s *State) onEvent(ev helper.Event) {
 		}
 	case "esc":
 		s.cancel()
+	case "keyCapture":
+		s.onKeyCapture(ev)
 	case "status":
 		s.permission.Set(helper.Permission{Accessibility: ev.Access, InputMonitoring: ev.Input})
 	}

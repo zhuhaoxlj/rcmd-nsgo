@@ -297,6 +297,28 @@ func (s *State) settingsBody(cx *core.Scope, page *core.Signal[string]) core.Nod
 		}},
 	))
 
+	var keyboard []core.Node
+	if runtime.GOOS == "darwin" {
+		keyboard = append(keyboard, card(
+			core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8}, Children: []core.Node{
+				ui.Icon(lucide.Command, 17, c.Text), ui.Text(s.tr("keymap.title"), 15, ui.Semibold, c.Text),
+			}},
+			wrapped(ui.Text(s.tr("keymap.detail"), 12, ui.Regular, secondary)),
+			behaviorRow(lucide.Keyboard, s.tr("keymap.toggle"), s.tr("keymap.toggleDetail"),
+				func() bool { return s.settings.KeyboardRemap }, func(on bool) { s.setKeyboardRemap(on) }),
+			wrapped(ui.Text(s.tr("keymap.mapping"), 12, ui.Medium, c.Text)),
+			wrapped(ui.Text(s.tr("keymap.note"), 12, ui.Regular, secondary)),
+			core.Dynamic(func(*core.Scope) core.Node {
+				note := s.remapNote.Get()
+				if note == "" {
+					return core.Group(nil)
+				}
+				return wrapped(ui.Text(note, 12, ui.Regular, secondary))
+			}),
+		))
+		keyboard = append(keyboard, s.keyCaptureCard(cx, secondary))
+	}
+
 	appLabel := appName()
 	nav := []core.Node{core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, Padding: core.Symmetric(8, 3), Margin: core.Edges{Bottom: 8}}, Children: []core.Node{
 		core.Image{Source: core.ImageSource{Data: icon.PNG}, Style: core.Style{Width: core.Pt(30), Height: core.Pt(30), CornerRadius: 8, BorderCurve: core.BorderCurveContinuous, FlexShrink: 0}, TestID: "settings-app-logo"},
@@ -310,9 +332,9 @@ func (s *State) settingsBody(cx *core.Scope, page *core.Signal[string]) core.Nod
 	for _, entry := range []struct {
 		name  string
 		glyph func() *core.SVG
-	}{{"shortcuts", lucide.Keyboard}, {"general", lucide.Settings2}, {"permissions", lucide.ShieldCheck}} {
+	}{{"shortcuts", lucide.Keyboard}, {"general", lucide.Settings2}, {"keyboard", lucide.Command}, {"permissions", lucide.ShieldCheck}} {
 		item := entry.name
-		if item == "permissions" && runtime.GOOS != "darwin" {
+		if (item == "permissions" || item == "keyboard") && runtime.GOOS != "darwin" {
 			continue
 		}
 		nav = append(nav, ui.SidebarButton{
@@ -333,6 +355,8 @@ func (s *State) settingsBody(cx *core.Scope, page *core.Signal[string]) core.Nod
 				switch current {
 				case "general":
 					sections = general
+				case "keyboard":
+					sections = keyboard
 				case "permissions":
 					sections = permissions
 				default:

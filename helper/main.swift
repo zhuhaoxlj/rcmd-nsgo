@@ -14,6 +14,7 @@ import ApplicationServices
 import Carbon
 import Foundation
 import IOKit
+import IOKit.hid
 import os
 
 // Unified logging keeps diagnostics separate from the JSON protocol on stdout.
@@ -382,6 +383,63 @@ func keepTryingTap() {
     }
 }
 
+// MARK: - Key capture
+
+// Key capture reads HID input values directly instead of translating
+// through CGEvent keycodes, so the app gets the same usage codes hidutil
+// and the remap payload speak: 0x04..0xE7 on the keyboard page (0x07).
+var captureManager: IOHIDManager?
+var captureDown: Set<Int> = []
+
+func keyCaptureValueCallback(context: UnsafeMutableRawPointer?, result: IOReturn, sender: UnsafeMutableRawPointer?, value: IOHIDValue) {
+    let element = IOHIDValueGetElement(value)
+    let usagePage = Int(IOHIDElementGetUsagePage(element))
+    let usage = Int(IOHIDElementGetUsage(element))
+    guard usagePage == Int(kHIDPage_KeyboardOrKeypad), usage >= 0x04, usage <= 0xE7 else { return }
+    let down = IOHIDValueGetIntegerValue(value) != 0
+    if down {
+        // Only count the transition to down: typematic repeat delivers the
+        // same value again while the key stays held.
+        if !captureDown.contains(usage) {
+            captureDown.insert(usage)
+            sendEvent("keyCapture", ["usagePage": usagePage, "usage": usage])
+        }
+    } else {
+        captureDown.remove(usage)
+    }
+}
+
+func startKeyCapture() -> Bool {
+    stopKeyCapture()
+    let manager = IOHIDManagerCreate(kCFAllocatorDefault, IOOptionBits(kIOHIDOptionsTypeNone))
+    let matches: [[String: Any]] = [
+        [kIOHIDDeviceUsagePageKey as String: Int(kHIDPage_GenericDesktop),
+         kIOHIDDeviceUsageKey as String: Int(kHIDUsage_GD_Keyboard)],
+        [kIOHIDDeviceUsagePageKey as String: Int(kHIDPage_GenericDesktop),
+         kIOHIDDeviceUsageKey as String: Int(kHIDUsage_GD_Keypad)],
+    ]
+    IOHIDManagerSetDeviceMatchingMultiple(manager, matches as CFArray)
+    IOHIDManagerRegisterInputValueCallback(manager, keyCaptureValueCallback, nil)
+    IOHIDManagerScheduleWithRunLoop(manager, CFRunLoopGetMain(), CFRunLoopMode.commonModes.rawValue)
+    let status = IOHIDManagerOpen(manager, IOOptionBits(kIOHIDOptionsTypeNone))
+    guard status == kIOReturnSuccess else {
+        IOHIDManagerUnscheduleFromRunLoop(manager, CFRunLoopGetMain(), CFRunLoopMode.commonModes.rawValue)
+        return false
+    }
+    captureManager = manager
+    captureDown.removeAll()
+    return true
+}
+
+func stopKeyCapture() {
+    if let manager = captureManager {
+        IOHIDManagerUnscheduleFromRunLoop(manager, CFRunLoopGetMain(), CFRunLoopMode.commonModes.rawValue)
+        IOHIDManagerClose(manager, IOOptionBits(kIOHIDOptionsTypeNone))
+        captureManager = nil
+    }
+    captureDown.removeAll()
+}
+
 // MARK: - Applications and windows
 
 // Refreshes the timeout before each AX call so the whole lookup shares a budget.
@@ -741,6 +799,16 @@ func handle(_ request: [String: Any], receivedAt: DispatchTime) {
         result = ["accessibility": accessibilityTrusted(), "inputMonitoring": inputMonitoringTrusted()]
     case "requestPermissions":
         requestPermissions()
+    case "keyCaptureStart":
+        if startKeyCapture() {
+            result = ["active": true]
+        } else {
+            ok = false
+            failure = "could not open HID keyboard devices (Input Monitoring needed)"
+        }
+    case "keyCaptureStop":
+        stopKeyCapture()
+        result = ["active": false]
     default:
         ok = false
         failure = "unknown action \(action)"

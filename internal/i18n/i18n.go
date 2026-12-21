@@ -139,12 +139,152 @@ var messages = map[string][2]string{
 		"English",
 	},
 
-	"nav.shortcuts":          {"快捷键", "Shortcuts"},
-	"nav.general":            {"通用", "General"},
-	"nav.permissions":        {"权限", "Permissions"},
-	"page.shortcuts":         {"应用快捷键", "App shortcuts"},
-	"page.general":           {"通用", "General"},
-	"page.permissions":       {"权限", "Permissions"},
+	"nav.shortcuts":    {"快捷键", "Shortcuts"},
+	"nav.general":      {"通用", "General"},
+	"nav.keyboard":     {"键盘", "Keyboard"},
+	"nav.permissions":  {"权限", "Permissions"},
+	"page.shortcuts":   {"应用快捷键", "App shortcuts"},
+	"page.general":     {"通用", "General"},
+	"page.keyboard":    {"键盘", "Keyboard"},
+	"page.permissions": {"权限", "Permissions"},
+
+	"keymap.title": {
+		"Windows 键盘 → Mac 键位",
+		"Windows keyboard → Mac keys",
+	},
+	"keymap.detail": {
+		"用 macOS 自带的 hidutil 重映射修饰键，让 Windows 键位的外接键盘按 Mac 的位置习惯使用。",
+		"Remap modifiers with the hidutil tool macOS ships, so a Windows-layout keyboard sits where Mac fingers expect.",
+	},
+	"keymap.toggle": {
+		"Windows 键盘映射",
+		"Windows keyboard remap",
+	},
+	"keymap.toggleDetail": {
+		"左 Alt → ⌘、左 Win → ⌥、右 Alt → ⌘。打开后立即生效。",
+		"Left Alt → ⌘, left Win → ⌥, right Alt → ⌘. Takes effect at once.",
+	},
+	"keymap.mapping": {
+		"映射明细：左 Alt → Command ⌘　·　左 Win (⊞) → Option ⌥　·　右 Alt (AltGr) → Command ⌘",
+		"Mapping: Left Alt → Command ⌘ · Left Win (⊞) → Option ⌥ · Right Alt (AltGr) → Command ⌘",
+	},
+	"keymap.note": {
+		"hidutil 的映射对所有键盘全局生效（内置键盘的左 Option / 左 Command 和右 Option 也会跟着变）；重启或键盘重新插拔后失效，应用启动时若开关为开会自动重新应用。",
+		"hidutil applies to every keyboard (the built-in keyboard's left Option/Command and right Option change too). It resets on reboot or replug; the app re-applies it at launch while the switch is on.",
+	},
+	"keymap.applied": {
+		"已应用键盘映射。",
+		"Keyboard remap applied.",
+	},
+	"keymap.cleared": {
+		"已恢复默认修饰键。",
+		"Default modifiers restored.",
+	},
+	"keymap.failed": {
+		"键盘映射失败：%s",
+		"Could not apply the keyboard remap: %s",
+	},
+
+	"capture.title": {
+		"按键采集（实测键位）",
+		"Key capture (measure the keyboard)",
+	},
+	"capture.detail": {
+		"点「开始采集」，把外接键盘上的每个键按一遍（字母、数字、F 区、方向键、小键盘、修饰键都算），再点「停止」。下方会列出实际触发的 HID usage、数量，并据此推断键盘布局。",
+		"Click Start, press every key on the keyboard (letters, numbers, function row, arrows, keypad, modifiers), then click Stop. The HID usages that fired, their count and an inferred layout appear below.",
+	},
+	"capture.start": {
+		"开始采集",
+		"Start capture",
+	},
+	"capture.stop": {
+		"停止采集",
+		"Stop capture",
+	},
+	"capture.clear": {
+		"清空",
+		"Clear",
+	},
+	"capture.idle": {
+		"尚未开始采集。",
+		"Not capturing yet.",
+	},
+	"capture.capturing": {
+		"正在采集，请把键盘上的每个键都按一遍…",
+		"Capturing — press every key on the keyboard…",
+	},
+	"capture.failed": {
+		"无法开始采集：%s",
+		"Could not start capture: %s",
+	},
+	"capture.noHelper": {
+		"helper 未就绪，无法采集。",
+		"The helper is not ready; cannot capture.",
+	},
+	"capture.count": {
+		"已采集 %d 个按键",
+		"%d keys captured",
+	},
+	"capture.inference": {
+		"布局推断：%s · %s",
+		"Inferred layout: %s · %s",
+	},
+	"capture.standard.ANSI": {"ANSI", "ANSI"},
+	"capture.standard.ISO":  {"ISO（带额外 \\| 键）", "ISO (extra \\| key)"},
+	"capture.standard.JIS":  {"JIS", "JIS"},
+	"capture.standard.":     {"未知", "unknown"},
+	"capture.form.full":     {"带数字小键盘（全尺寸或 98 键类）", "numeric keypad present (full-size or 98-key)"},
+	"capture.form.tkl":      {"无小键盘、有独立方向/导航区（TKL 87 键类）", "no keypad, separate arrows/navigation (TKL-like)"},
+	"capture.form.compact":  {"紧凑型（无独立方向/导航区）", "compact (no separate arrow/navigation block)"},
+	"capture.form.":         {"未知", "unknown"},
+	"capture.layout": {
+		"键盘渲染：%d / %d 键已采集",
+		"Keyboard: %d of %d keys captured",
+	},
+	"capture.missing": {
+		"未采集到的键：%s",
+		"Not captured: %s",
+	},
+	"capture.fnHint": {
+		"提示：Fn 是键盘固件层的组合键修饰键，通常不经标准键盘用法页 (0x07) 上报，采集不到属于正常；图中灰掉的按键只是模板里没被触发的槽位，可以点击它手动标注。",
+		"Note: Fn is a firmware-level chord modifier and normally does not report through the standard keyboard usage page (0x07), so it cannot be captured; a dimmed key is simply a template slot that never fired — click it to label it by hand.",
+	},
+	"capture.layoutAnnotated": {
+		"键盘渲染：%d / %d 键（含 %d 个手动标注）",
+		"Keyboard: %d of %d keys (%d labelled by hand)",
+	},
+	"capture.remapActive": {
+		"映射生效中：左 Alt → ⌘、左 Win → ⌥、右 Alt → ⌘；键帽上排是实体键名，下排是映射后的输出。",
+		"Remap active: Left Alt → ⌘, Left Win → ⌥, Right Alt → ⌘; the top line on a keycap is the physical key, the bottom line the remapped output.",
+	},
+	"capture.annotateHint": {
+		"点击键盘图上的任意按键可手动标注名称（例如把未采集到的右 Win 槽位标成 Fn）。",
+		"Click any key in the diagram to label it by hand (for example, mark the uncaptured right Win slot as Fn).",
+	},
+	"capture.annotateTarget": {
+		"正在标注：%s",
+		"Labelling: %s",
+	},
+	"capture.labelField": {
+		"按键名称，如 Fn",
+		"Key label, e.g. Fn",
+	},
+	"capture.applyLabel": {
+		"应用标注",
+		"Apply label",
+	},
+	"capture.clearLabel": {
+		"清除标注",
+		"Clear label",
+	},
+	"capture.noneMissing": {
+		"布局中的键都已采集或标注。",
+		"Every key in the layout was captured or labelled.",
+	},
+	"capture.note": {
+		"只统计标准键盘用法页（0x07）的键；Fn、多媒体和厂商自定义键不会出现在这里。列表只包含实际按到过的键。",
+		"Only keys on the standard keyboard usage page (0x07) are counted; Fn, media and vendor keys do not appear. The list holds only keys actually pressed.",
+	},
 	"board.all":              {"全部", "All"},
 	"board.bound":            {"已绑定", "Assigned"},
 	"board.running":          {"运行中", "Running"},

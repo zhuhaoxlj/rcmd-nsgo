@@ -42,16 +42,19 @@ type Permission struct {
 
 // Event is something the helper heard on the keyboard.
 type Event struct {
-	Event        string    `json:"event"`
-	On           bool      `json:"on,omitempty"`
-	Letter       string    `json:"letter,omitempty"`
-	Option       bool      `json:"option,omitempty"`
-	Shift        string    `json:"shift,omitempty"`
-	Access       bool      `json:"accessibility,omitempty"`
-	Input        bool      `json:"inputMonitoring,omitempty"`
-	HoldID       uint64    `json:"holdID,omitempty"`
-	ReleasedAtUS int64     `json:"releasedAtUs,omitempty"`
-	ReceivedAt   time.Time `json:"-"`
+	Event        string `json:"event"`
+	On           bool   `json:"on,omitempty"`
+	Letter       string `json:"letter,omitempty"`
+	Option       bool   `json:"option,omitempty"`
+	Shift        string `json:"shift,omitempty"`
+	Access       bool   `json:"accessibility,omitempty"`
+	Input        bool   `json:"inputMonitoring,omitempty"`
+	HoldID       uint64 `json:"holdID,omitempty"`
+	ReleasedAtUS int64  `json:"releasedAtUs,omitempty"`
+	// UsagePage and Usage carry one HID key press during key capture.
+	UsagePage  int       `json:"usagePage,omitempty"`
+	Usage      int       `json:"usage,omitempty"`
+	ReceivedAt time.Time `json:"-"`
 }
 
 type response struct {
@@ -169,7 +172,7 @@ func (b *Bridge) read(r io.Reader) {
 				}
 				// Preserve the order of selection and release events, even
 				// when the UI is busy. Status updates can be dropped.
-				if ev.Event == "hold" || ev.Event == "esc" || ev.Event == "letter" {
+				if ev.Event == "hold" || ev.Event == "esc" || ev.Event == "letter" || ev.Event == "keyCapture" {
 					select {
 					case b.events <- ev:
 					case <-b.done:
@@ -341,6 +344,17 @@ func (b *Bridge) Permissions() (Permission, error) {
 // RequestPermissions asks the system to show its permission prompts.
 func (b *Bridge) RequestPermissions() error {
 	return b.Call("requestPermissions", nil, nil)
+}
+
+// KeyCaptureStart starts the helper's HID key capture. Presses arrive as
+// "keyCapture" events with usagePage and usage.
+func (b *Bridge) KeyCaptureStart() error {
+	return b.Call("keyCaptureStart", nil, nil)
+}
+
+// KeyCaptureStop stops the helper's HID key capture.
+func (b *Bridge) KeyCaptureStop() error {
+	return b.Call("keyCaptureStop", nil, nil)
 }
 
 // Close ends the helper.

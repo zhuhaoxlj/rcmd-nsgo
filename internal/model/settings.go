@@ -5,6 +5,7 @@ package model
 import (
 	"encoding/json"
 	"sort"
+	"strconv"
 	"strings"
 )
 
@@ -26,6 +27,12 @@ type Settings struct {
 	// HidePanel switches without showing the panel: the letter alone
 	// picks the app, and the listing skips icons and window counts.
 	HidePanel bool `json:"hidePanel"`
+	// KeyboardRemap applies the macOS modifier remap that makes a
+	// Windows-layout keyboard behave like a Mac keyboard (hidutil).
+	KeyboardRemap bool `json:"keyboardRemap,omitempty"`
+	// KeyLabels holds manual names for keys the HID capture cannot see
+	// (Fn and vendor keys), keyed by decimal HID usage.
+	KeyLabels map[string]string `json:"keyLabels,omitempty"`
 }
 
 // Default returns the settings a fresh install starts with.
@@ -34,6 +41,7 @@ func Default() Settings {
 		Language:         "zh",
 		Assignments:      map[string]string{},
 		Names:            map[string]string{},
+		KeyLabels:        map[string]string{},
 		AssignWithOption: true,
 		CycleWindows:     true,
 	}
@@ -53,6 +61,9 @@ func Load(raw string) Settings {
 	}
 	if s.Names == nil {
 		s.Names = map[string]string{}
+	}
+	if s.KeyLabels == nil {
+		s.KeyLabels = map[string]string{}
 	}
 	if s.Language == "" {
 		// Settings written before the UI had languages keep the original one.
@@ -163,4 +174,21 @@ func (s *Settings) Unignore(bundle string) {
 		}
 	}
 	s.Ignored = out
+}
+
+// KeyLabel returns the manual label of usage, or "" when it has none.
+func (s Settings) KeyLabel(usage int) string { return s.KeyLabels[strconv.Itoa(usage)] }
+
+// SetKeyLabel stores a manual label for usage; an empty label clears it.
+func (s *Settings) SetKeyLabel(usage int, label string) {
+	label = strings.TrimSpace(label)
+	key := strconv.Itoa(usage)
+	if label == "" {
+		delete(s.KeyLabels, key)
+		return
+	}
+	if s.KeyLabels == nil {
+		s.KeyLabels = map[string]string{}
+	}
+	s.KeyLabels[key] = label
 }
