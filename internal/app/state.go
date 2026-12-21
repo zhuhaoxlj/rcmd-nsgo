@@ -4,6 +4,7 @@ package app
 
 import (
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"runtime"
 	"slices"
@@ -153,6 +154,15 @@ func (s *State) setLanguage(v string) {
 	s.lang.Set(string(next))
 }
 
+// remapFailure is the message shown when applying or clearing the
+// keyboard remap fails.
+func (s *State) remapFailure(err error) string {
+	if errors.Is(err, keymap.ErrNoExternalKeyboard) {
+		return s.tr("keymap.noKeyboard")
+	}
+	return s.trf("keymap.failed", err)
+}
+
 // setKeyboardRemap turns the hidutil modifier remap on or off and keeps
 // the saved setting in step with what hidutil actually accepted.
 func (s *State) setKeyboardRemap(on bool) {
@@ -168,7 +178,7 @@ func (s *State) setKeyboardRemap(on bool) {
 			if err != nil {
 				s.settings.KeyboardRemap = !on
 				s.save()
-				s.remapNote.Set(s.trf("keymap.failed", err))
+				s.remapNote.Set(s.remapFailure(err))
 				return
 			}
 			if on {
@@ -188,7 +198,7 @@ func (s *State) Start() {
 			err := keymap.Apply(true)
 			s.cx.Post(func() {
 				if err != nil {
-					s.remapNote.Set(s.trf("keymap.failed", err))
+					s.remapNote.Set(s.remapFailure(err))
 					return
 				}
 				s.remapNote.Set(s.tr("keymap.applied"))

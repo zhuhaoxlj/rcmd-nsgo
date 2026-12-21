@@ -169,12 +169,16 @@ var messages = map[string][2]string{
 		"Mapping: Left Alt → Command ⌘ · Left Win (⊞) → Option ⌥ · Right Alt (AltGr) → Command ⌘",
 	},
 	"keymap.note": {
-		"hidutil 的映射对所有键盘全局生效（内置键盘的左 Option / 左 Command 和右 Option 也会跟着变）；重启或键盘重新插拔后失效，应用启动时若开关为开会自动重新应用。",
-		"hidutil applies to every keyboard (the built-in keyboard's left Option/Command and right Option change too). It resets on reboot or replug; the app re-applies it at launch while the switch is on.",
+		"映射只作用于外接键盘（按设备匹配，内置键盘与虚拟键盘不受影响）；重启或键盘重新插拔后失效，应用启动时若开关为开会自动重新应用。",
+		"hidutil's per-device matching applies the remap to external keyboards only; the built-in and virtual keyboards stay unchanged. It resets on reboot or replug, and the app re-applies it at launch while the switch is on.",
 	},
 	"keymap.applied": {
-		"已应用键盘映射。",
-		"Keyboard remap applied.",
+		"已对外接键盘应用键盘映射。",
+		"Keyboard remap applied to the external keyboard.",
+	},
+	"keymap.noKeyboard": {
+		"未找到外接键盘，映射未应用。请先连接外接键盘再打开开关。",
+		"No external keyboard found; the remap was not applied. Connect one before turning the switch on.",
 	},
 	"keymap.cleared": {
 		"已恢复默认修饰键。",
